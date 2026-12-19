@@ -714,7 +714,7 @@ function padRowHtml(d) {
 function padListHtml(rows) {
   if (!rows.length) return `<div class="sb-empty">이 지점의 발사를 찾지 못했습니다.</div>`;
   const first = rows[0];
-  const pad = first.pad_name ? escapeHtml(first.pad_name) : "발사대";
+  const pad = escapeHtml(padNameText(first.pad_name) || "발사대");
   const site = first.location_name ? `<div class="pad-site">${escapeHtml(first.location_name)}</div>` : "";
   const up = rows.filter((d) => d.outcome === "upcoming").length;
   const note = up ? ` · 예정 ${up}건` : "";

@@ -169,7 +169,7 @@ function entityBars(kind, list, s) {
   const rockets = () => topEntries(countBy(list, (d) => d.rocket), 6);
   const providers = () => topEntries(countBy(list, (d) => d.provider), 6);
   const sites = () => topEntries(countBy(list, (d) => d.location_name), 6);
-  const pads = () => topEntries(countBy(list, (d) => d.pad_name && shortenPad(d.pad_name)), 6);
+  const pads = () => topEntries(countBy(list, (d) => d.pad_name && shortenPad(padNameText(d.pad_name))), 6);
   const years = () => Object.entries(s.byYear).sort((a, b) => a[0] - b[0]);
   if (kind === "site")
     // 패드가 하나뿐인 발사장에선 "패드별" 막대가 총합과 같아 의미 없다 → 2개 이상일 때만

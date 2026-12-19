@@ -1991,6 +1991,28 @@ const SEP14_NOW = Date.parse("2026-09-14T12:00:00Z");       // 2026-09-14 에 �
   check("실패", ctx.boosterLandingText({ landing_attempt: true, landing_success: false }), "착륙 실패");
   check("시도 안 함", ctx.boosterLandingText({ landing_attempt: false }), "착륙 시도 안 함");
   check("모르면 지어내지 않는다", ctx.boosterLandingText({}), null);
+  // P122 — LL2 의 "모름" 자리값이 이름인 척 화면에 나왔다
+  check("착륙 장소가 Unknown 이면 장소를 안 적는다",
+    ctx.boosterLandingText({ landing_attempt: true, landing_success: null, landing_name: "Unknown" }), "착륙 시도 예정");
+  const bst = (serial) => ctx.boostersBlock({ boosters: [{ serial, flights: null }] });
+  check("기체가 Unknown F9 면 '기체 미정'", [bst("Unknown F9").includes("기체 미정"), bst("Unknown F9").includes("Unknown")], [true, false]);
+  check("정해진 기체 번호는 그대로", bst("B1080").includes("B1080"), true);
+  check("발사대 이름", ["Unknown Pad", "Launch Complex 39A", "", null].map((n) => ctx.padNameText(n)),
+    ["발사대 미정", "Launch Complex 39A", null, null]);
+  check("Unknown 으로 시작하는 낱말은 안 건드린다", ctx.isUnknownName("Unknownia 7"), false);
+  {
+    const z = loadApp();
+    z.state.map = z.map; z.map.stubSource("launches"); z.map.stubSource("launch-track");
+    const d = { id: "1", name: "R | M", outcome: "upcoming", net: "2027-01-31T00:00:00Z", net_precision: "Month",
+                lat: 1, lng: 1, pad_name: "Unknown Pad", location_name: "곳", rocket: "R", provider: "P" };
+    z.state.allLaunches = z.state.launches = [d, Object.assign({}, d, { id: "2", pad_name: "Pad B" })];   // "패드별" 은 둘 이상일 때만 나온다
+    z.ctx.openPanel(d);
+    const shown = [z.el("panel-body").innerHTML, z.ctx.padListHtml([d])];
+    z.ctx.showEntityStats("site", "곳");
+    shown.push(z.el("stats-body").innerHTML);
+    check("상세 · 발사대 목록 · 관점 화면이 모두 '발사대 미정'",
+      shown.map((h) => [h.includes("발사대 미정"), h.includes("Unknown Pad")]), [[true, false], [true, false], [true, false]]);
+  }
 
   // `fail: 0` 은 지워야 할 빈 값이 아니라 좋은 소식이다 — 사라지면 실패 줄이 없는 것과 구분되지 않는다
   check("통산에 실패 0 이 남는다",
@@ -6335,8 +6357,12 @@ function fresh2(ctx, key, t) {
   check("날짜 미정 예정은 발사대 순번도 말하지 않는다", /이 발사대 /.test(vague || ""), false);
   check("날짜 미정 예정은 기관 순번도 말하지 않는다", /SpaceX (올|그)해/.test(vague || ""), false);
   check("날짜 미정 예정은 전 세계 순번도 말하지 않는다", /전 세계 (올|그)해/.test(vague || ""), false);
-  // 순번이 아닌 것은 남는다 — 재사용 간격은 "직전 발사와의 간격"이라 미정과 무관하다.
-  check("그래도 발사대 재사용 간격은 남는다", /직전 발사로부터/.test(vague || ""), true);
+  // P122 — 간격도 자리값 날짜에서 뺀 숫자다(실측: Month 발사가 "28일 만", 실은 다른 미정 발사의 자리값까지)
+  check("날짜 미정 예정은 발사대 재사용 간격도 말하지 않는다", vague, null);
+  check("날짜까지 정해졌으면 간격을 말한다",
+    /직전 발사로부터 3\.0일 만/.test(ctx.contextText(Object.assign({}, full, { outcome: "upcoming", net_precision: "Day" }))), true);
+  check("완료 발사는 정밀도가 흐려도 간격을 말한다",
+    /직전 발사로부터 3\.0일 만/.test(ctx.contextText(Object.assign({}, full, { net_precision: "Month" }))), true);
 
   const soon = ctx.contextText(Object.assign({}, full,
     { outcome: "upcoming", net_precision: "Minute" }));
@@ -6354,7 +6380,6 @@ function fresh2(ctx, key, t) {
   check("날짜 미정이면 네 축이 모두 조용하다",
     ["이 발사대", "이 발사장 통산", "SpaceX 올해", "전 세계 올해", "SpaceX 그해", "전 세계 그해"]
       .filter((k) => (vague || "").includes(k)), []);
-  check("줄이 통째로 사라지지는 않는다(재사용 간격이 있으면)", !!vague, true);
 
   // 아무 정보가 없으면 줄 자체가 없다(없는 말을 지어내지 않는다).
   check("말할 것이 없으면 null",

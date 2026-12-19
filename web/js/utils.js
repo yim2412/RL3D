@@ -587,6 +587,20 @@ function tr(map, v) {
   return map[v] || v;  // 매핑 없으면 원문 유지
 }
 
+/**
+ * LL2 의 "모름" 자리값인가 — `Unknown` · `Unknown Pad` · `Unknown F9`(P122). 이름이 아니라 **아직 안 정해졌다**는 뜻이다.
+ * 임무 이름의 `Unknown Payload` 는 여기서 안 다룬다(LL2 가 붙인 임무명이다).
+ */
+function isUnknownName(v) {
+  return /^unknown\b/i.test(String(v == null ? "" : v));
+}
+
+/** 발사대 이름 — 자리값이면 사람 말로. 이름이 없으면 null(줄을 안 그린다). */
+function padNameText(name) {
+  if (!name) return null;
+  return isUnknownName(name) ? "발사대 미정" : name;
+}
+
 /** 국가코드(단일 또는 콤마 다국) → 한국어. 다국이면 "유럽 다국적" 등으로. */
 function countryKo(code) {
   if (!code) return "";
