@@ -613,6 +613,17 @@ const SEP14_NOW = Date.parse("2026-09-14T12:00:00Z");       // 2026-09-14 에 �
   check("satMeta — 숫자로 넘겨도 찾는다(키는 문자열)", ctx.satMeta(25544).type, "위성체");
   check("satMeta — 문자열로도 찾는다", ctx.satMeta("25544").owner, "국제우주정거장(공동)");
   check("satMeta — 없는 NORAD 는 null", ctx.satMeta(99999), null);
+  // P120 — TLE 는 `00733`, SATCAT 은 `733`. 안 맞추면 1960년대 물체가 전부 이름만 남는다(실측 visual 154기 중 14기)
+  {
+    const z = loadApp();
+    z.state.satcat = { "733": { type: "로켓 몸체", owner: "미국" }, "10": { type: "잔해" }, "A0001": { type: "위성체" } };
+    check("satMeta — 앞에 0 이 붙은 번호도 찾는다",
+      ["00733", "733", 733].map((n) => (z.ctx.satMeta(n) || {}).type), ["로켓 몸체", "로켓 몸체", "로켓 몸체"]);
+    check("satMeta — 뒤의 0 과 글자로 시작하는 번호는 안 건드린다",
+      ["00010", "00001", "A0001"].map((n) => (z.ctx.satMeta(n) || {}).type), ["잔해", undefined, "위성체"]);
+    check("그 물체의 배지와 정보가 화면에 나온다",
+      [z.ctx.satBadgeHtml("00733").includes("로켓 몸체"), z.ctx.satMetaHtml("00733").includes("미국")], [true, true]);
+  }
 
   const iss = ctx.satMetaHtml(25544);
   check("메타 HTML 에 발사장이 들어간다", iss.includes("바이코누르"), true);

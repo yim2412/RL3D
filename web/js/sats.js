@@ -64,9 +64,12 @@ function setupSatelliteLayer() {
   map.on("click", onMapClickForObserver);
 }
 
-/** 한 위성의 메타데이터. 없으면 null — 호출부는 항상 null 을 감당해야 한다. */
+/**
+ * 한 위성의 메타데이터. 없으면 null — 호출부는 항상 null 을 감당해야 한다.
+ * TLE 는 번호를 다섯 자리로 채우고(`00733`) SATCAT 은 숫자 그대로다(`733`) — 앞의 0 을 떼고 찾는다(P120).
+ */
 function satMeta(norad) {
-  return (satcat && satcat[String(norad)]) || null;
+  return (satcat && satcat[String(norad).replace(/^0+(?=.)/, "")]) || null;
 }
 
 /** 위성 메타데이터(P12-5)를 받아 둔다.

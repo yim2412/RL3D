@@ -203,6 +203,23 @@ function checkSatPhysics(ctx) {
   })()`, ctx);
 }
 
+/**
+ * 위성 정보 짝(P120) — SATCAT 에 있는 위성을 앱의 `satMeta` 가 찾는가. 정보가 없으면 줄이 통째로 빠지는 것이 설계라
+ * 다른 검사는 이 빈칸을 못 본다. 갓 올라간 위성은 SATCAT 이 늦을 수 있으니, **숫자로 같은 번호가 있는데** 못 찾을 때만 문제다.
+ */
+function checkSatMeta(ctx, data) {
+  const out = { measured: 0, problems: [] };
+  const numbers = new Set(Object.keys(data.satcat).map(Number));
+  let absent = 0;
+  for (const t of data.tles) {
+    if (!numbers.has(Number(t.norad_id))) { absent++; continue; }
+    out.measured++;
+    if (!ctx.satMeta(t.norad_id)) out.problems.push(`${t.name}(${t.norad_id}): SATCAT 에 있는데 못 찾는다`);
+  }
+  if (absent) out.info = `SATCAT 에 아직 없는 위성 ${absent}기`;
+  return out;
+}
+
 /** 재진입 예보 불변식 — 하루가 흐르면 예보도 하루 준다(P103). 절대값 없이 단언할 수 있는 유일한 성질이다. */
 function checkDecayInvariant(ctx) {
   return vm.runInContext(`(function(){
@@ -240,6 +257,7 @@ function audit(data, hook, only) {
     ["깨진 글자", () => checkBrokenText(app, data, recs)],
     ["발사 숫자 대조", () => checkLaunchNumbers(data)],
     ["위성 물리", () => checkSatPhysics(app.ctx)],
+    ["위성 정보 짝", () => checkSatMeta(app.ctx, data)],
     ["재진입 예보 불변식", () => checkDecayInvariant(app.ctx)],
   ].filter(([name]) => !only || only.has(name));
   const quiet = console.error; console.error = () => {};
@@ -292,6 +310,12 @@ function selftest(base) {
     console.log(`${caught ? "[OK]  " : "[FAIL]"} 모순을 심은 계산 → ${name} 가 잡는다(문제 ${hooked[name].problems.length})`);
     if (!caught) bad++;
   }
+  // 앞의 0 을 안 떼던 옛 조회로 바꿔 끼우면 걸려야 한다(P120)
+  const oldLookup = Object.fromEntries(audit(base, (ctx) => {
+    vm.runInContext("satMeta = function (n) { return satcat[String(n)] || null; }", ctx);
+  }, new Set(["위성 정보 짝"])))["위성 정보 짝"];
+  console.log(`${oldLookup.problems.length ? "[OK]  " : "[FAIL]"} 옛 조회 → 위성 정보 짝 이 잡는다(문제 ${oldLookup.problems.length})`);
+  if (!oldLookup.problems.length) bad++;
   // 고도 판정은 따로 잰다(P116) — 위 카나리아는 위도만 심어 고도 줄이 죽어도 몰랐다. 낡지 않은 저궤도 셋의 고도를
   // 옮기고 예보를 바꿔 끼운다: 재진입 직전만 빠지고, 예보가 문턱이거나 위로 벗어난 것은 그대로 걸려야 한다
   const cases = [["근지점 아래 · 예보 0.5일", -100, 0.5, false], ["근지점 아래 · 예보 1일", -100, REENTERING_DAYS, true],
