@@ -128,23 +128,41 @@ function validLatLng(lat, lng) {
     lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
 }
 
+// 좌표 하나 = 도[°분'초"]. 반구 글자(N·S·E·W)는 앞이나 뒤 — 두 좌표가 같은 쪽에 붙은 꼴만 받는다
+const COORD_NUM = `([+-]?\\d+(?:\\.\\d+)?)(?:\\s*°(?:\\s*(\\d+(?:\\.\\d+)?)\\s*'(?:\\s*(\\d+(?:\\.\\d+)?)\\s*")?)?)?`;
+const COORD_SEP = "(?:\\s*[,;/]\\s*|\\s+|(?=[NSEW])|(?<=[NSEW]))";
+const COORD_LEAD = new RegExp(`^([NSEW])?\\s*${COORD_NUM}${COORD_SEP}([NSEW])?\\s*${COORD_NUM}$`);
+const COORD_TRAIL = new RegExp(`^${COORD_NUM}\\s*([NSEW])?${COORD_SEP}${COORD_NUM}\\s*([NSEW])?$`);
+
+/** 도·분·초와 반구 글자 → 부호 있는 도. 분·초가 60 이상이면 null. 순수 함수. */
+function coordDegrees(hemi, d, m, s) {
+  if (+(m || 0) >= 60 || +(s || 0) >= 60) return null;
+  const v = Math.abs(parseFloat(d)) + (m || 0) / 60 + (s || 0) / 3600;
+  return /[SW]/.test(hemi || "") || d.startsWith("-") ? -v : v;
+}
+
 /**
- * "37.5665, 126.978" · "37.5665 126.978" · "N37.5 E127" → {lat, lng}. 못 읽으면 null. 순수 함수.
+ * "37.5665, 126.978" · "N37.5 E127" · `37°33'59.4"N 126°58'40.8"E` · "북위 37.5 동경 127" → {lat, lng}. 못 읽으면 null. 순수 함수.
  *
- * **첫 숫자가 위도다.** 순서를 뒤집어 받으면 관측지가 엉뚱한 곳에 서고, 통과 예측은
- * 조용히 다른 하늘을 계산한다 — 경고도 오류도 없다.
+ * **첫 숫자가 위도다**(반구 글자가 반대라고 말하면 그 말을 따른다). 잘못 읽으면 관측지가 엉뚱한 곳에 서고,
+ * 통과 예측은 조용히 다른 하늘을 계산한다 — 경고도 오류도 없다. 그래서 **글 전체가 좌표일 때만** 받는다(P130):
+ * 숫자 두 개를 뽑아 쓰던 때는 지도에서 복사한 도·분·초가 (37, 33) 이 되고, "37.5, 126.9 서울" 의 "서" 가 서경이 됐다.
  */
 function parseLatLng(text) {
-  const s = String(text == null ? "" : text).trim();
-  if (!s) return null;
-  const nums = s.match(/-?\d+(?:\.\d+)?/g);
-  if (!nums || nums.length < 2) return null;
-  let lat = parseFloat(nums[0]);
-  let lng = parseFloat(nums[1]);
-  // 남/서 표기를 음수로. 숫자 앞뒤 어디에 붙어도 받는다.
-  if (/[sS남]/.test(s.split(nums[1])[0])) lat = -Math.abs(lat);
-  if (/[wW서]/.test(s.slice(s.indexOf(nums[1]) - 3))) lng = -Math.abs(lng);
-  return validLatLng(lat, lng) ? { lat, lng } : null;
+  const s = String(text == null ? "" : text)
+    .replace(/북위/g, "N").replace(/남위/g, "S").replace(/동경/g, "E").replace(/서경/g, "W")
+    .replace(/[도º]/g, "°").replace(/[분′’]/g, "'").replace(/[초″”]|''/g, '"')
+    .replace(/^\s*@/, "").replace(/,\s*[\d.]+z\s*$/i, "")     // 구글 지도 주소의 "@위도,경도,17z"
+    .replace(/[()]/g, " ").trim().toUpperCase();
+  let m = COORD_LEAD.exec(s), h1, h2, p1, p2;
+  if (m) [h1, p1, h2, p2] = [m[1], m.slice(2, 5), m[5], m.slice(6, 9)];
+  else if ((m = COORD_TRAIL.exec(s))) [p1, h1, p2, h2] = [m.slice(1, 4), m[4], m.slice(5, 8), m[8]];
+  else return null;
+  const isLng = (h) => /[EW]/.test(h || ""), isLat = (h) => /[NS]/.test(h || "");
+  let lat = coordDegrees(h1, ...p1), lng = coordDegrees(h2, ...p2);
+  if (isLng(h1) && isLat(h2)) [lat, lng] = [lng, lat];
+  else if (isLng(h1) || isLat(h2)) return null;               // "N37 N38" · "E127 37.5" — 어느 쪽인지 모른다
+  return lat !== null && lng !== null && validLatLng(lat, lng) ? { lat, lng } : null;
 }
 
 /**
@@ -242,7 +260,7 @@ function openObsPopover() {
     const p = parseLatLng(coord.value);
     const msg = document.getElementById("obs-coord-msg");
     if (p) { setObserver(p.lat, p.lng); closeObsPopover(); }
-    else if (msg) msg.textContent = "위도, 경도 두 숫자로 넣어 주세요 (예: 37.5665, 126.978)";
+    else if (msg) msg.textContent = "위도, 경도 순서로 넣어 주세요 (예: 37.5665, 126.978 또는 37°33'59\"N 126°58'40\"E)";
   });
   const mapBtn = document.getElementById("obs-map-btn");
   if (mapBtn) mapBtn.addEventListener("click", () => { closeObsPopover(); beginSetObserver(); });

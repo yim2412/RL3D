@@ -107,11 +107,18 @@ function renderFacetFilters() {
   host.querySelectorAll(".sato").forEach((c) => c.addEventListener("change", onFacetChange));
 }
 
+/** 꺼 둔 것 중 지금 화면에 체크박스가 **없는** 것만. 순수에 가깝다(위성 목록만 읽는다). */
+function facetOffKept(field, off) {
+  const shown = new Set(satFacet(field).map((it) => it.value));
+  return Object.fromEntries(Object.entries(off).filter(([v]) => !shown.has(v)));
+}
+
 function onFacetChange() {
   // **끈 것만** 모은다 — 켠 것을 담으면 새로 나타난 종류·나라가 조용히 숨겨진다.
-  satTypesOff = {};
+  // 지금 목록에 없는 것(다른 그룹의 나라 등)은 체크박스가 없어 읽을 수 없다 — 전에 끈 그대로 둔다(P130)
+  satTypesOff = facetOffKept("type", satTypesOff);
   document.querySelectorAll(".satt:not(:checked)").forEach((c) => { satTypesOff[c.value] = true; });
-  satOwnersOff = {};
+  satOwnersOff = facetOffKept("owner", satOwnersOff);
   document.querySelectorAll(".sato:not(:checked)").forEach((c) => { satOwnersOff[c.value] = true; });
   saveSatSettings();
   applySatFilter();

@@ -748,6 +748,21 @@ const SEP14_NOW = Date.parse("2026-09-14T12:00:00Z");       // 2026-09-14 에 �
   check("메타가 없으면 종류 필터는 아무것도 못 숨긴다", ctx.visibleSats().length, 6);
 }
 
+// ── 지금 목록에 없는 필터를 지우지 않는다 (P130) ─────────────────────────────
+{
+  group("위성 필터 — 지금 목록에 없는 나라·종류의 설정이 남는다");
+  const { ctx, state, sel } = loadApp();
+  state.satrecs = [{ name: "A", norad: "1", rec: {}, band: "leo" }, { name: "B", norad: "2", rec: {}, band: "leo" }];
+  state.satcat = { 1: { type: "위성체", owner: "한국" }, 2: { type: "로켓 몸체", owner: "미국" } };
+  state.satOwnersOff = { "중국": true, "한국": true };       // 중국 위성은 지금 그룹에 없다
+  state.satTypesOff = { "잔해": true, "로켓 몸체": true };
+  sel[".sato:not(:checked)"] = [{ value: "미국" }];           // 한국을 켜고 미국을 껐다
+  sel[".satt:not(:checked)"] = [];                            // 로켓 몸체를 켰다
+  ctx.onFacetChange();
+  check("없는 나라는 그대로, 있는 나라는 화면대로", state.satOwnersOff, { "중국": true, "미국": true });
+  check("종류도 같다", state.satTypesOff, { "잔해": true });
+}
+
 // ── 날짜변경선 분할 규칙 (순수 함수) ──────────────────────────────────────────
 // 실제 SGP4 결과에 기대면 시각에 따라 결과가 달라진다(위 ⚠ 참조). 합성 입력으로 잰다.
 {
@@ -2554,6 +2569,21 @@ const SEP14_NOW = Date.parse("2026-09-14T12:00:00Z");       // 2026-09-14 에 �
   check("범위를 벗어나면 거부", [P("91, 0"), P("0, 181"), P("-91, 0")], [null, null, null]);
   check("숫자가 모자라면 거부", [P("37.5"), P("서울"), P(""), P(null)], [null, null, null, null]);
 
+  group("좌표 표기 — 조용히 다른 곳으로 읽지 않는다 (P130)");
+  {
+    const near = (t, [lat, lng]) => { const g = P(t); return !!g && Math.abs(g.lat - lat) < 0.001 && Math.abs(g.lng - lng) < 0.001; };
+    const SEOUL = [37.5665, 126.978];
+    const same = ["37.5665/126.978", "(37.5665, 126.978)", "37.5665N 126.978E", "37.5665N126.978E", "N37.5665E126.978", "37.5665° N, 126.978° E",
+      `37°33'59.4"N 126°58'40.8"E`, "37°33′59.4″N 126°58′40.8″E", `37°33'59.4"N, 126°58'40.8"E`, `N37°33'59.4" E126°58'40.8"`, "37° 33.99' N, 126° 58.68' E",
+      "북위 37.5665 동경 126.978", "북위 37도 33분 59.4초 동경 126도 58분 40.8초", "E126.978 N37.5665", "126.978e, 37.5665n", "@37.5665,126.978,17z"];
+    check("서울을 적는 여러 표기가 전부 서울이다", same.filter((t) => !near(t, SEOUL)), []);
+    check("남반구·서반구", [["35.5S, 5E", [-35.5, 5]], ["35.5S 35.5W", [-35.5, -35.5]], ["-33.87 S 151.21 E", [-33.87, 151.21]],
+      [`22°54'0"S 43°12'0"W`, [-22.9, -43.2]], ["남위 22.9, 서경 43.2", [-22.9, -43.2]]].filter(([t, w]) => !near(t, w)), []);
+    check("좌표가 아닌 글이 섞이거나 앞뒤가 안 맞으면 거절한다",
+      ["Seoul 37.5665, 126.978", "37.5665, 126.978 서울", "37,56 126,97", "37°70'N 126°E", `37°10'70"N 126°E`, "N37 N38", "E127 37.5", "37.5 127N", "375665", "37 33 59"]
+        .filter((t) => P(t) !== null), []);
+  }
+
   group("장소 검색 (searchPlaces)");
   const LAUNCHES = [
     { location_name: "Kennedy Space Center, FL, USA", lat: 28.5, lng: -80.6 },
@@ -3050,7 +3080,7 @@ const SEP14_NOW = Date.parse("2026-09-14T12:00:00Z");       // 2026-09-14 에 �
     const before = state.observer;
     el("obs-coord").value = "여기요";
     el("obs-coord").fire("change", {});
-    check("못 읽는 좌표는 안내만 한다", el("obs-coord-msg").textContent.includes("두 숫자"), true);
+    check("못 읽는 좌표는 안내만 한다", el("obs-coord-msg").textContent.includes("위도, 경도 순서"), true);
     check("못 읽었으면 관측지를 바꾸지 않는다", state.observer, before);
 
     // 지도에서 클릭 — 팝오버를 닫고 지도 선택 모드로
