@@ -1649,7 +1649,41 @@ const SEP14_NOW = Date.parse("2026-09-14T12:00:00Z");       // 2026-09-14 에 �
   check("아는 궤도에는 경고가 없다", n1.warn, null);
   const n2 = ctx.ascentNote(P("Low Earth Orbit"));
   check("저궤도에는 모른다는 것과 하한을 적는다",
-    ["경사를 모릅니다", "발사장 위도(28.5°)보다 낮을 수는 없어"].map((s) => n2.warn.includes(s)), [true, true]);
+    ["경사를 모릅니다", "발사장 위도(28.5°)보다 낮을 수는 없어"].map((s) => (n2.warn || "").includes(s)), [true, true]);
+
+  group("쏠 수 있는 방향과 Starlink 그룹의 경사 (P129)");
+  {
+    const SITE = {
+      van: ["Vandenberg SFB, CA, USA", 34.632], kourou: ["Guiana Space Centre, French Guiana", 5.24],
+      vost: ["Vostochny Cosmodrome, Siberia, Russian Federation", 51.884], ples: ["Plesetsk Cosmodrome, Russian Federation", 62.927],
+      ando: ["Andøya Spaceport", 69.108], alc: ["Alcântara Space Center, Federative Republic of Brazil", -2.373],
+      palm: ["Palmachim Airbase, State of Israel", 31.884], cape: ["Cape Canaveral SFS, FL, USA", 28.562],
+      mahia: ["Rocket Lab Launch Complex 1, Mahia Peninsula, New Zealand", -39.26],
+    };
+    const q = (site, orbit, mission_name = "X") => {
+      const p = ctx.ascentPath({ location_name: SITE[site][0], lat: SITE[site][1], lng: 10, orbit, mission_name });
+      const w = ctx.ascentNote(p).warn;
+      return [Number(p.inc.toFixed(1)), ctx.compassKo(p.azimuth), w === null ? "" : /모릅니다/.test(w) ? "경사 모름" : /자료에 없어/.test(w) ? "쪽 모름" : "?"];
+    };
+    const SSO = "Sun-Synchronous Orbit", LEO = "Low Earth Orbit";
+    // 실제 기록과 견준다 — 메테오르-M 2-3(보스토치니, 경사 98.57°)의 발사 방위각은 344.13° 였다
+    const real = ctx.ascentAzimuth(98.57, SITE.vost[1], "north");
+    check("메테오르-M 2-3 의 실제 방위각 344.13° 와 3° 안", Math.abs(real - 344.13) < 3, true);
+    for (const s of ["kourou", "vost", "ples", "alc"]) check(`${s} 태양동기는 북쪽으로`, q(s, SSO), [98, "북", ""]);
+    check("안도야 태양동기는 북쪽 바다로(더 기운다)", q("ando", SSO), [98, "북서", ""]);
+    check("플레세츠크 극궤도도 북쪽", q("ples", "Polar Orbit"), [90, "북", ""]);
+    for (const s of ["van", "mahia"]) check(`${s} 태양동기는 그대로 남쪽`, q(s, SSO), [98, "남", ""]);
+    check("쿠루 정지궤도 전이는 그대로 동쪽", q("kourou", "Geostationary Transfer Orbit"), [5.2, "동", ""]);
+    check("반덴버그에서 경사를 모르면 남동쪽(정동은 내륙이다)", q("van", LEO, "NROL-136"), [53.2, "남동", "경사 모름"]);
+    check("팔마힘은 서쪽", q("palm", LEO, "Ofek-19"), [148.1, "서", "경사 모름"]);
+    check("케이프에서 모르는 저궤도는 그대로", q("cape", LEO, "CHORUS"), [28.6, "동", "경사 모름"]);
+    const G = (n) => `Starlink Group ${n}-1`;
+    check("Starlink — 플로리다 그룹의 경사와 '어느 쪽인지 모름'", [6, 10, 12, 13].map((n) => q("cape", LEO, G(n))),
+      [[43, "북동", "쪽 모름"], [53.2, "북동", "쪽 모름"], [43, "북동", "쪽 모름"], [43, "북동", "쪽 모름"]]);
+    check("Starlink — 반덴버그 그룹은 남쪽으로", [11, 13, 15, 17].map((n) => q("van", LEO, G(n))),
+      [[53.2, "남동", ""], [97.3, "남", ""], [70, "남동", ""], [97.3, "남", ""]]);
+    check("재지 않은 그룹은 모른다고 한다", q("cape", LEO, G(31)), [28.6, "동", "경사 모름"]);
+  }
 
   group("경사가 정해져 있는 발사를 모른다고 하지 않는다 (P127)");
   {
