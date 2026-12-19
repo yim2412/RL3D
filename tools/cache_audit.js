@@ -27,6 +27,10 @@ const LEO_PERIOD_MIN = 130;         // 이보다 짧은 주기를 저궤도로 �
 // 전파 고도가 근지점~원지점을 벗어나도 되는 폭 — 지구 편평도(최대 ≈21km) + SGP4 단주기 변동(≈10km).
 // 처음 30 으로 두었더니 낡지 않은 ALOS 가 33km 로 걸렸다(2026-10-01)
 const APSIDES_SLACK_KM = 45;
+// 예보가 이 안이면 고도 벗어남을 결함으로 세지 않는다(P116) — 대기권으로 떨어지는 중이라 **관측 때의** 근지점 아래에
+// 있는 것이 맞고, 패널이 "하루 안에 재진입"(`decayText` 의 하루 문턱) 이나 "이미 재진입했을 수 있습니다" 를 이미 적는다.
+// 실측(2026-12-19): 0.32일 된 TLE 의 STARLINK-5040 이 107km(근지점 154km) · 예보 0일
+const REENTERING_DAYS = 1;
 // 재진입 예보 불변식의 허용치 — 예보의 1%(최소 0.1일). 100km 근처에선 궤도 한 바퀴 안에서도 고도가 편평도로
 // ±15km 오르내려, "처음 100km 아래" 가 궤도 위상에 따라 흔들린다. 실측: 140~340일 예보에서 하루 차이가 0.94~2.26일.
 // 화면은 100일 넘으면 개월로 적어 이 흔들림이 안 보인다. 가까운 예보(P103 테스트)는 0.05일 안으로 맞는다
@@ -179,7 +183,7 @@ function checkLaunchNumbers(data) {
 /** 위성 물리 — **앱 환경 안에서** 전파한다. 낡은 TLE(패널이 이미 경고하는 것)의 고도 벗어남은 세지 않는다. */
 function checkSatPhysics(ctx) {
   return vm.runInContext(`(function(){
-    const out = { measured: 0, problems: [] };
+    const out = { measured: 0, problems: [] }, reentering = [];
     for (const s of __auditRecs) {
       const d = satDetails(s.rec);
       if (!d) continue;
@@ -189,8 +193,12 @@ function checkSatPhysics(ctx) {
       if (Math.abs(d.lat) > maxLat + 0.5) out.problems.push(s.name + ": |위도| " + d.lat.toFixed(2) + " > 경사 " + d.incl.toFixed(2));
       const stale = tleAgeDays(s.rec) > tleStaleLimit(s.rec);
       const gap = d.alt < d.perigee ? d.perigee - d.alt : (d.alt > d.apogee ? d.alt - d.apogee : 0);
-      if (!stale && gap > ${APSIDES_SLACK_KM}) out.problems.push(s.name + ": 고도 " + d.alt.toFixed(0) + " 가 근지점~원지점(" + d.perigee.toFixed(0) + "~" + d.apogee.toFixed(0) + ") 밖 — TLE 는 낡지 않았다");
+      if (stale || !(gap > ${APSIDES_SLACK_KM})) continue;
+      const left = decayForecastNow(s.rec);
+      if (d.alt < d.perigee && left != null && left < ${REENTERING_DAYS}) { reentering.push(s.name + " " + d.alt.toFixed(0) + "km"); continue; }
+      out.problems.push(s.name + ": 고도 " + d.alt.toFixed(0) + " 가 근지점~원지점(" + d.perigee.toFixed(0) + "~" + d.apogee.toFixed(0) + ") 밖 — TLE 는 낡지 않았다");
     }
+    if (reentering.length) out.info = "재진입 중이라 근지점 아래(패널이 이미 알린다) " + reentering.length + "기: " + reentering.slice(0, 5).join(" · ");
     return out;
   })()`, ctx);
 }
@@ -283,6 +291,27 @@ function selftest(base) {
     const caught = hooked[name].problems.length > 0;
     console.log(`${caught ? "[OK]  " : "[FAIL]"} 모순을 심은 계산 → ${name} 가 잡는다(문제 ${hooked[name].problems.length})`);
     if (!caught) bad++;
+  }
+  // 고도 판정은 따로 잰다(P116) — 위 카나리아는 위도만 심어 고도 줄이 죽어도 몰랐다. 낡지 않은 저궤도 셋의 고도를
+  // 옮기고 예보를 바꿔 끼운다: 재진입 직전만 빠지고, 예보가 문턱이거나 위로 벗어난 것은 그대로 걸려야 한다
+  const cases = [["근지점 아래 · 예보 0.5일", -100, 0.5, false], ["근지점 아래 · 예보 1일", -100, REENTERING_DAYS, true],
+    ["근지점 아래 · 예보 없음", -100, null, true], ["원지점 위 · 예보 0.5일", 100, 0.5, true]];
+  for (const [label, shift, left, want] of cases) {
+    const r = Object.fromEntries(audit(base, (ctx) => {
+      ctx.__c = { shift, left };
+      vm.runInContext(`(function(){
+        const realDetails = satDetails, realNow = decayForecastNow;
+        const hit = __auditRecs.find(function (s) { return tleAgeDays(s.rec) <= tleStaleLimit(s.rec) && satDetails(s.rec); });
+        hit.name = "고도 카나리아";
+        satDetails = function (rec) { const d = realDetails(rec); if (d && rec === hit.rec) d.alt = __c.shift < 0 ? d.perigee + __c.shift : d.apogee + __c.shift; return d; };
+        decayForecastNow = function (rec) { return rec === hit.rec ? __c.left : realNow(rec); };
+      })()`, ctx);
+    }, new Set(["위성 물리"])))["위성 물리"];
+    const flagged = r.problems.some((p) => p.startsWith("고도 카나리아"));
+    const noted = !!r.info && r.info.includes("고도 카나리아");
+    const ok = flagged === want && noted === !want;
+    console.log(`${ok ? "[OK]  " : "[FAIL]"} 고도 벗어남(${label}) → ${want ? "문제로 센다" : "재진입 중으로 따로 적는다"}`);
+    if (!ok) bad++;
   }
   return bad;
 }
