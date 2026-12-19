@@ -29,22 +29,31 @@ function completeYears() {
   return new Set([...loadedYears].filter((y) => !truncatedYears.has(y)));
 }
 
+/**
+ * 통계 기간의 한쪽 끝을 사람 말로(P124). 월·분기·연까지만 정해진 예정 발사가 끝이면 그 `net` 은 기간 끝의 자리값이라
+ * "2027년 3월 31일" 이라고 적으면 없는 날짜다 — 아는 만큼만("2027년 1분기") 적는다.
+ */
+function spanEdgeText(ms, d) {
+  const vague = d && d.outcome === "upcoming" && d.net_precision && netRank(d.net_precision) === 0;
+  return vague ? vagueWhen(d.net, d.net_precision).replace(/ 중$/, "") : tlLabelDate(ms);
+}
+
 function statsScope(list, loaded, nowYear) {
   const years = new Set();
-  let from = null, to = null;
+  let from = null, to = null, first = null, last = null;
   for (const d of list || []) {
     if (!d || !d.net) continue;
     const t = new Date(d.net).getTime();
     if (!isFinite(t)) continue;
     years.add(launchYear(d.net));
-    if (from == null || t < from) from = t;
-    if (to == null || t > to) to = t;
+    if (from == null || t < from) { from = t; first = d; }
+    if (to == null || t > to) { to = t; last = d; }
   }
   const full = [], partial = [];
   for (const y of [...years].sort((a, b) => a - b)) {
     (loaded && loaded.has(y) ? full : partial).push(y);
   }
-  return { total: (list || []).length, from, to, full, partial, nowYear };
+  return { total: (list || []).length, from, to, first, last, full, partial, nowYear };
 }
 
 /**
@@ -69,8 +78,8 @@ function filterNarrows(total, shown) {
  * 범위를 안 넘기면 **예전 문구 그대로** 둔다 — 호출부를 놓쳤을 때 뜻이 조용히 바뀌지 않게.
  */
 function scopeNoteHtml(sc, scope, otherTotal) {
-  const span = sc.from != null
-    ? `${escapeHtml(tlLabelDate(sc.from))} ~ ${escapeHtml(tlLabelDate(sc.to))}` : null;
+  const edges = sc.from != null ? [spanEdgeText(sc.from, sc.first), spanEdgeText(sc.to, sc.last)] : [];
+  const span = [...new Set(edges)].map(escapeHtml).join(" ~ ");   // 양 끝이 같으면 한 번만
   const partialWarn = sc.partial.length
     ? `<div class="st-warn">⚠ ${sc.partial.join("·")}년은 <b>일부만</b> 포함됐습니다` +
       ` — 라이브 데이터는 최근 발사 50건과 예정 발사뿐입니다.` +

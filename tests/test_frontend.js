@@ -914,6 +914,22 @@ const SEP14_NOW = Date.parse("2026-09-14T12:00:00Z");       // 2026-09-14 에 �
   check("부분 연도를 이름으로 알린다", html.includes("2026년은"), true);
   check("불러온 연도도 알린다", html.includes("2025"), true);
   check("부분이 없으면 경고를 띄우지 않는다", ctx.scopeNoteHtml(both).includes("일부만"), false);
+
+  // P124 — 기간의 끝이 월·분기 미정 발사면 자리값 날짜("2027년 3월 31일")를 적지 않는다
+  const span = (...ds) => (/기준(?: · )?([^<]*)</.exec(ctx.scopeNoteHtml(ctx.statsScope(
+    ds.map(([net, net_precision, outcome], i) => ({ id: i, net, net_precision, outcome })), new Set(), 2026))) || [])[1];
+  const done = ["2026-01-04T03:00:00Z", "Minute", "success"];
+  check("날짜가 정해진 양 끝은 날짜로", span(done, ["2027-03-31T05:00:00Z", "Minute", "upcoming"]), "2026년 1월 4일 ~ 2027년 3월 31일");
+  check("끝이 분기·월·연 미정이면 그만큼만",
+    ["Quarter 1", "Month", "Year"].map((p) => span(done, ["2027-03-31T00:00:00Z", p, "upcoming"])),
+    ["2026년 1월 4일 ~ 2027년 1분기", "2026년 1월 4일 ~ 2027년 3월", "2026년 1월 4일 ~ 2027년"]);
+  check("날짜만 확정이면 날짜로", span(done, ["2027-03-31T00:00:00Z", "Day", "upcoming"]), "2026년 1월 4일 ~ 2027년 3월 31일");
+  check("앞쪽 끝도 같은 규칙", span(["2027-01-31T00:00:00Z", "Month", "upcoming"], ["2027-03-31T00:00:00Z", "Month", "upcoming"]),
+    "2027년 1월 ~ 2027년 3월");
+  check("양 끝이 같은 말이면 한 번만", span(["2026-12-31T00:00:00Z", "Year", "upcoming"]), "2026년");
+  check("끝난 발사와 정밀도 없는 옛 캐시는 날짜로",
+    [span(["2026-03-31T00:00:00Z", "Month", "success"]), span(["2026-03-31T00:00:00Z", undefined, "upcoming"])],
+    ["2026년 3월 31일", "2026년 3월 31일"]);
   check("연도별 막대 라벨에 (일부) 표시",
     ctx.yearEntries([["2025", 2], ["2026", 2]], sc), [["2025", 2], ["2026 (일부)", 2]]);
   check("완전한 해에는 표시하지 않는다",
