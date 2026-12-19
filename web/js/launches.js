@@ -622,8 +622,9 @@ function startTicker() {
     }
     // 패널이 열려있으면 그 카운트다운도 갱신
     const cd = document.querySelector("#panel-body .cd");
+    // 이 자리는 예정 발사에만 생긴다 — `outcome` 을 빼면 "결과 대기" 가 1초 뒤 `T+02:00:00` 으로 덮인다(P121)
     if (cd && cd.dataset.net)
-      cd.textContent = countdownText({ net: cd.dataset.net, net_precision: cd.dataset.prec });
+      cd.textContent = countdownText({ outcome: "upcoming", net: cd.dataset.net, net_precision: cd.dataset.prec });
   };
   tick();
   let secs = 0;

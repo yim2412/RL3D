@@ -6836,6 +6836,38 @@ function fresh2(ctx, key, t) {
   check("패드 목록", ctx.padListHtml([vague], "").includes("2026년 중"), true);
 }
 
+// ── 매초 갱신이 처음 그린 말을 덮지 않는다 (P121) ──────────────────────────────
+{
+  group("상세 패널 카운트다운 — 1초 뒤에도 같은 말 (startTicker)");
+  const after = (hours, prec) => {
+    const a = loadApp({ now: SEP14_NOW });
+    a.state.map = a.map; a.map.stubSource("launches"); a.map.stubSource("launch-track");
+    const d = { id: "1", name: "시험", outcome: "upcoming", net_precision: prec, lat: 28.5, lng: -80.6,
+                net: new Date(SEP14_NOW - hours * 3600e3).toISOString() };
+    a.state.launches = [d, Object.assign({}, d, { id: "2", net: new Date(SEP14_NOW + 86400e3).toISOString() })];
+    a.ctx.openPanel(d);
+    const m = /<div class="cd" data-net="([^"]*)" data-prec="([^"]*)">([^<]*)</.exec(a.el("panel-body").innerHTML);
+    const cd = { dataset: { net: m[1], prec: m[2] }, textContent: "안 갱신됨" };
+    a.sel["#panel-body .cd"] = [cd];
+    a.ctx.startTicker();
+    return [m[3], cd.textContent];
+  };
+  check("두 시간 지난 발사 — 열 때도 갱신 뒤에도 결과 대기", after(2, "Minute"),
+    ["결과 대기 · 2시간 전 예정", "결과 대기 · 2시간 전 예정"]);
+  check("30분 지난 발사는 갱신 뒤에도 T+ 로 센다", after(0.5, "Minute").map((t) => t.startsWith("T+00:")), [true, true]);
+  check("날짜만 확정이면 갱신 뒤에도 정밀도를 지킨다", after(30, "Day"),
+    ["결과 대기 · 1일 전 예정", "결과 대기 · 1일 전 예정"]);
+
+  group("다음 단계까지 남은 시간 (untilText)");
+  const { ctx } = loadApp();
+  check("2분 안쪽은 초, 그 위는 분, 두 시간부터는 시간",
+    [0, 119, 120, 1320, 7199, 7200, 12000].map((s) => ctx.untilText(s)),
+    ["0초 뒤", "119초 뒤", "2분 뒤", "22분 뒤", "119분 뒤", "2시간 뒤", "3시간 뒤"]);
+  check("집중 화면 한 줄이 그 말을 쓴다",
+    ctx.phaseLineHtml({ net: "2026-09-14T01:00:00Z", timeline: [{ t: -2280, abbrev: "GO for Prop Load" }] },
+      Date.parse("2026-09-14T00:00:00Z")).includes("T-38:00 · 22분 뒤"), true);
+}
+
 // ── 정해지지 않은 시각을 분까지 적지 않는다 (P119) ──────────────────────────────
 {
   group("상세 패널의 발사 시각 — 정밀도만큼만 (launchWhenText)");

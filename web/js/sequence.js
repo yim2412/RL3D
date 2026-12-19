@@ -95,6 +95,13 @@ function launchElapsed(d) {
   return base == null ? null : (Date.now() - base) / 1000;
 }
 
+/** 다음 단계까지 남은 시간 — 2분 안쪽만 초로 센다. "1320초 뒤" 는 읽는 사람이 나눗셈을 해야 한다(P121). */
+function untilText(sec) {
+  if (sec < 120) return `${sec}초 뒤`;
+  if (sec < 7200) return `${Math.floor(sec / 60)}분 뒤`;
+  return `${Math.floor(sec / 3600)}시간 뒤`;
+}
+
 /** 집중 화면용 한 줄 — "방금 Liftoff · 다음 Max-Q (58초 뒤)". 없으면 빈 문자열. */
 function phaseLineHtml(d, nowMs) {
   const tl = (d && d.timeline) || [];
@@ -108,7 +115,7 @@ function phaseLineHtml(d, nowMs) {
   if (next) {
     const inSec = Math.max(0, Math.round(next.t - elapsed));
     parts.push(`다음 <b>${escapeHtml(tr(TIMELINE_KO, next.abbrev))}</b> ` +
-      `<span class="sq-in">${escapeHtml(tMinus(next.t))} · ${inSec}초 뒤</span>`);
+      `<span class="sq-in">${escapeHtml(tMinus(next.t))} · ${untilText(inSec)}</span>`);
   }
   if (!parts.length) return "";
   return `<div class="focus-phase">${parts.join(" · ")}</div>`;
