@@ -6825,6 +6825,37 @@ function fresh2(ctx, key, t) {
   check("패드 목록", ctx.padListHtml([vague], "").includes("2026년 중"), true);
 }
 
+// ── 정해지지 않은 시각을 분까지 적지 않는다 (P119) ──────────────────────────────
+{
+  group("상세 패널의 발사 시각 — 정밀도만큼만 (launchWhenText)");
+  const a = loadApp({ now: SEP14_NOW });
+  a.state.map = a.map; a.map.stubSource("launches"); a.map.stubSource("launch-track");
+  const base = { id: "1", name: "시험", outcome: "upcoming", net: "2027-01-31T00:00:00Z", lat: 28.5, lng: -80.6,
+                 pad_timezone: "America/New_York", window_start: "2027-01-31T00:00:00Z", window_end: "2027-01-31T04:00:00Z" };
+  const open = (over) => { a.ctx.openPanel(Object.assign({}, base, over)); return a.el("panel-body").innerHTML; };
+  const clock = /\d{1,2}:\d{2}/;
+  const when = (p, over) => a.ctx.launchWhenText(Object.assign({}, base, { net_precision: p }, over));
+  check("시각이 정해졌으면 시·분을 적는다", ["Second", "Minute", "Hour"].map((p) => clock.test(when(p))), [true, true, true]);
+  check("달·분기·반기·연이면 '미정'", ["Month", "Quarter 1", "Year Half 1", "Year", "Decade"].map((p) => when(p)),
+    ["미정", "미정", "미정", "미정", "미정"]);
+  check("날짜만 확정이면 날짜까지만", [clock.test(when("Day")), (when("Day").match(/\d+/g) || []).join("-")], [false, "2027-01-31"]);
+  // 자리값은 UTC 자정이다 — 현지로 읽으면 서쪽 시간대에서 하루 이르고, 이 값은 서울에서 하루 늦다
+  check("날짜는 UTC 로 읽는다", (when("Day", { net: "2027-01-31T20:00:00Z" }).match(/\d+/g) || []).join("-"), "2027-01-31");
+  check("이미 끝난 발사는 카운트다운이 없으니 기간을 적는다", when("Month", { outcome: "success" }), "2027년 1월 중");
+  check("정밀도가 없는 옛 캐시는 예전 그대로", when(undefined), a.ctx.fmtDate(base.net, true));
+  check("시각 자체가 없으면 '미정'", when("Month", { net: null }), "미정");
+
+  const exact = open({ net_precision: "Minute" });
+  check("시각이 정해졌으면 세 줄이 다 있다(이게 전제다)",
+    ["발사 시각", "발사장 현지", "발사 윈도우"].map((k) => exact.includes(k)), [true, true, true]);
+  for (const p of ["Month", "Day"]) {
+    const html = open({ net_precision: p });
+    check(`${p} — 현지 시각과 윈도우는 안 적는다`,
+      ["발사 시각", "발사장 현지", "발사 윈도우"].map((k) => html.includes(k)), [true, false, false]);
+    check(`${p} — 패널 어디에도 시계가 없다`, clock.test(html.replace(/<[^>]+>/g, " ")), false);
+  }
+}
+
 // ── 해가 바뀔 때 (P118) ───────────────────────────────────────────────────────
 // 아카이브와 LL2 의 "연내 N번째" 는 **UTC 해**로 센다. 이 파일은 TZ 를 서울로 고정해 두어 둘이 9시간 어긋난다.
 {

@@ -195,6 +195,7 @@ function zoneShortName(iso, tz) {
  * 어떤 경로로 같아졌는지는 중요하지 않다(일본 발사장은 한국과 같은 GMT+9 다).
  */
 function padLocalTimeText(d) {
+  if (d && !launchTimeKnown(d)) return null;   // 자리값을 현지 시각으로 옮기면 없는 정밀도가 둘이 된다(P119)
   const t = fmtDateInZone(d && d.net, d && d.pad_timezone);
   if (!t) return null;
   if (t === fmtDate(d.net)) return null;     // 내 시각과 같은 줄 — 생략
@@ -255,6 +256,26 @@ function vagueWhen(iso, precision) {
   // 모르는 표기(LL2 가 새로 내놓은 값 등)도 **연도는 참이다** — 아무 말도 안 하느니
   // 확실히 참인 만큼만 말한다.
   return `${y}년 중`;
+}
+
+/** 시각(시 단위 이상)이 정해진 발사인가. 정밀도 필드가 아예 없는 옛 캐시는 예전처럼 시각을 믿는다. */
+function launchTimeKnown(d) {
+  return !d.net_precision || netRank(d.net_precision) >= 2;
+}
+
+/**
+ * 상세 패널의 "발사 시각" 한 줄(P119). 시각이 안 정해진 발사의 `net` 은 LL2 가 채운 **자리값**(그 기간 끝의 UTC 자정)이라
+ * 그대로 찍으면 "2027년 1월 중" 바로 아래에 "2027. 01. 31. AM 09:00" 이 선다 — 2026-12-19 실측 예정 49건 중 31건.
+ * 날짜만 확정이면 날짜까지만(자리값이 UTC 자정이라 UTC 로 읽는다), 그보다 흐리면 카운트다운이 이미 기간을 말하므로 "미정".
+ */
+function launchWhenText(d) {
+  if (!d.net || launchTimeKnown(d)) return fmtDate(d.net, true);
+  if (netRank(d.net_precision) === 1) {
+    const t = new Date(d.net);
+    const f = dateFormatter({ year: "numeric", month: "2-digit", day: "2-digit", timeZone: "UTC" });
+    return f && !isNaN(t) ? f.format(t) : "미정";
+  }
+  return d.outcome === "upcoming" ? "미정" : vagueWhen(d.net, d.net_precision);
 }
 
 /** 날짜만 확정된 발사 — **초를 세지 않는다.** 시각을 모르는데 시계를 보여주면 안 된다. */

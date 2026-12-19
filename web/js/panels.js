@@ -231,7 +231,7 @@ function netPrecisionNote(p) {
 
 /** 발사 윈도우가 net 과 다른 구간을 가질 때만 "22:45~00:15 (90분)" 로 보여준다. */
 function windowText(d) {
-  if (!d.window_start || !d.window_end) return null;
+  if (!d.window_start || !d.window_end || !launchTimeKnown(d)) return null;
   const s = new Date(d.window_start), e = new Date(d.window_end);
   if (isNaN(s) || isNaN(e) || e <= s) return null;
   const mins = Math.round((e - s) / 60000);
@@ -393,7 +393,7 @@ function openPanel(d) {
     ${d.fail_reason ? reasonBlock("실패 사유", d.fail_reason, "fail") : ""}
     ${d.hold_reason ? reasonBlock("지연·보류 사유", d.hold_reason, "warn") : ""}
     ${d.weather_concerns ? reasonBlock("기상 우려", d.weather_concerns, "warn") : ""}
-    ${row("발사 시각", fmtDate(d.net, true))}
+    ${row("발사 시각", launchWhenText(d))}
     ${row("발사장 현지", padLocalTimeText(d))}
     ${row("발사 윈도우", windowText(d))}
     ${row("발사 확률", d.probability != null && d.probability >= 0 ? d.probability + "%" : null)}
