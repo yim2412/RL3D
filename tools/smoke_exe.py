@@ -43,6 +43,9 @@ SETTLE_S = 1              # 데이터 로그 뒤 한숨 — 같은 틱의 다른
 # 발사 데이터는 부트마다 한 번 반드시 온다 — 캐시·네트워크·한도 대기 중 어느 경로든 한 줄 남긴다(P72).
 # 예전엔 창 뒤 **5초 고정**으로 닫아, WebGL 대기가 길면 데이터 경로를 안 거친 채 통과했다(2026-09-27).
 DATA_LINE = re.compile(r"api_client: 발사 \d+건")
+# 조회가 실패하면 건수 줄 대신 이 경고만 남는다(P128). 못 알아보던 때는 폴백을 탄 앱을 110초 기다린 뒤
+# "폴백도 안 탔다 · 앱이 멈췄다" 고 했다(2026-12-19, LL2 시간 초과)
+FALLBACK_LINE = re.compile(r"api_client: 발사 조회 실패")
 CLOSE_TIMEOUT_S = 30      # 실측 1.5초
 WM_CLOSE = 0x0010
 MONITOR_DEFAULTTONEAREST = 2
@@ -114,12 +117,19 @@ def log_problems(since):
 
 
 def data_seen(since):
-    """since 이후 발사 데이터 로그가 찍혔나."""
+    """since 이후 발사 데이터 단계가 끝났나 — "data"(받았거나 저장본) · "fallback"(조회 실패) · None(아직)."""
     if not os.path.exists(LOG):
-        return False
+        return None
     cutoff = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(since))
     with open(LOG, encoding="utf-8", errors="replace") as f:
-        return any(line[:19] >= cutoff and DATA_LINE.search(line) for line in f)
+        for line in f:
+            if line[:19] < cutoff:
+                continue
+            if DATA_LINE.search(line):
+                return "data"
+            if FALLBACK_LINE.search(line):
+                return "fallback"
+    return None
 
 
 def run(exe, kill=False):
@@ -155,12 +165,13 @@ def run(exe, kill=False):
             say(not primary, "보조 모니터에 떴다" if not primary else "주 모니터에 떴다(RL3D_DEV_MONITOR 가 안 들었다)")
         else:
             lines.append("[OK] 모니터가 %d개라 위치는 재지 않았다" % monitors)
-        got = False
+        got = None
         while time.time() - t0 < DATA_TIMEOUT_S and not got:
             time.sleep(0.5)
             got = data_seen(t0)
         took = time.time() - t0
-        say(got, ("발사 데이터가 들어왔다 %.1f초" % took
+        say(bool(got), ("발사 조회가 실패해 폴백을 탔다 %.1f초 — 앱은 멈추지 않았다. 아래 WARNING 의 원인을 보고 다시 돌린다" % took
+                        if got == "fallback" else "발사 데이터가 들어왔다 %.1f초" % took
                   + (" (느림 — 보통 %d초 안. 네트워크를 본다)" % DATA_EXPECT_S if took > DATA_EXPECT_S else ""))
             if got else "%d초(앱의 네트워크 최악 + 10초) 안에 발사 데이터 로그가 없다 — 폴백도 안 탔다: "
                         "앱이 데이터 단계에서 멈췄다" % DATA_TIMEOUT_S)

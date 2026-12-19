@@ -226,6 +226,32 @@ class TestResultLogging(CacheTestBase):
         self.assertIn("발사 3건", line)
         self.assertIn(api_client.WAITING_SOURCE, line, "대기 중 저장본이라는 사실이 안 남는다")
 
+    def test_smoke_tool_reads_every_launch_path(self):
+        """exe 스모크가 앱의 **실제 로그 줄**을 알아보는가(P128). 문구가 바뀌면 스모크는 110초 기다린 뒤
+        멀쩡한 앱을 멈췄다고 한다 — 로그와 도구가 서로 다른 파일이라 어긋나도 조용하다."""
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+        import smoke_exe
+        log = os.path.join(api_client.CACHE_DIR, "smoke.log")
+
+        def seen(stamp="2026-12-19 11:30:44"):
+            with self.assertLogs("api_client", level="INFO") as cm:
+                api_client.get_launches()
+            with open(log, "w", encoding="utf-8") as f:
+                for r in cm.records:
+                    f.write("%s,366 %-7s %s: %s\n" % (stamp, r.levelname, r.name, r.getMessage()))
+            since = time.mktime(time.strptime("2026-12-19 11:30:00", "%Y-%m-%d %H:%M:%S"))
+            with mock.patch.object(smoke_exe, "LOG", log):
+                return smoke_exe.data_seen(since)
+
+        self.serve(_page(3), _page(0))
+        self.assertEqual(seen(), "data", "네트워크")
+        self.assertEqual(seen(), "data", "캐시")
+        self.assertIsNone(seen("2026-12-19 11:29:59"), "앞 실행의 줄을 이번 것으로 읽었다")
+        self.age_cache("launches.json", api_client.TTL_LAUNCHES + 1)
+        self.fail_with(TimeoutError("The read operation timed out"))
+        self.assertEqual(seen(), "fallback", "조회 실패")
+        self.assertEqual(seen(), "data", "한도 대기 중 저장본")
+
     def test_waiting_satellites_log_group(self):
         def boom(url):
             raise urllib.error.HTTPError(url, 403, "Forbidden", None, None)
