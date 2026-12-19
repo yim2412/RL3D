@@ -22,11 +22,13 @@ const ORBIT_INCLINATION = {
   "Geosynchronous Transfer Orbit": { inc: null, why: "정지궤도 전이 — 최소 에너지" },
   "Supersynchronous Transfer Orbit": { inc: null, why: "초동기 전이 — 최소 에너지" },
   "Geosynchronous Orbit": { inc: null, why: "정지궤도 — 최소 에너지" },
+  "Geostationary Orbit": { inc: null, why: "정지궤도 — 최소 에너지" },
   "Low Earth Orbit": { inc: null, why: "최소 에너지", vague: true },
   "Elliptical Orbit": { inc: null, why: "최소 에너지", vague: true },
   "Unknown": { inc: null, why: "최소 에너지", vague: true },
   // 지구를 벗어나는 미션도 상승 구간은 주차 궤도(경사 ≈ 발사장 위도)에서 시작한다
   "Lunar Orbit": { inc: null, why: "주차 궤도 — 최소 에너지" },
+  "Lunar flyby": { inc: null, why: "주차 궤도 — 최소 에너지" },
   "Mars Orbit": { inc: null, why: "주차 궤도 — 최소 에너지" },
   "Heliocentric L1": { inc: null, why: "주차 궤도 — 최소 에너지" },
   "Sun-Earth L2": { inc: null, why: "주차 궤도 — 최소 에너지" },
@@ -58,6 +60,16 @@ function ascentAzimuth(inc, lat) {
   return inc >= 90 ? 180 - a : ((a % 360) + 360) % 360;
 }
 
+// 우주정거장으로 가는 발사는 LL2 가 "Low Earth Orbit" 이라고만 주지만 경사는 정거장이 정한다(P127).
+// 값은 2026-12-19 TLE 의 ISS 51.63° · 톈허 41.47°
+const STATIONS = [
+  { inc: 51.6, why: "국제우주정거장 궤도",
+    match: (d) => (Array.isArray(d.programs) && d.programs.includes("International Space Station"))
+      || /\bto (and from )?the International Space Station\b/.test(d.mission_desc || "") },
+  { inc: 41.5, why: "톈궁 우주정거장 궤도",
+    match: (d) => /^(Shenzhou|Tianzhou)[ -]\d/.test(d.mission_name || "") },
+];
+
 /** 이 발사에 쓸 경사각 가정. 그리지 않는 궤도면 null. 순수 함수. */
 function ascentAssumption(launch) {
   if (!launch || typeof launch.lat !== "number" || typeof launch.lng !== "number") return null;
@@ -66,6 +78,12 @@ function ascentAssumption(launch) {
     ? ORBIT_INCLINATION[key] : ORBIT_INCLINATION.Unknown;
   if (spec === null) return null;                       // Suborbital 등 — 그릴 것이 없다
   const siteLat = Math.abs(launch.lat);
+  const station = spec.vague ? STATIONS.find((s) => s.match(launch)) : null;
+  if (station && station.inc >= siteLat) return { inc: station.inc, why: station.why, vague: false, fromSiteLat: false };
+  // 발사장 위도보다 낮은 경사로는 바로 올릴 수 없다 — 플레세츠크(62.9°)의 글로나스를 "경사 55°" 라 적었다(P127)
+  if (spec.inc != null && spec.inc < siteLat) {
+    return { inc: siteLat, why: "발사장 위도가 하한", vague: false, fromSiteLat: true };
+  }
   const inc = spec.inc == null ? siteLat : spec.inc;
   return { inc, why: spec.why, vague: !!spec.vague, fromSiteLat: spec.inc == null };
 }
@@ -113,7 +131,8 @@ function ascentNote(path) {
   const head = `가정: 경사 ${path.inc.toFixed(1)}° (${path.why})` +
                ` · 방위 ${path.azimuth.toFixed(0)}° ${compassKo(path.azimuth)}쪽`;
   const warn = path.vague
-    ? "실제 저궤도 경사는 28~97° 어디든 됩니다 — 이 선은 목표 궤도를 모를 때의 최소 에너지 가정입니다."
+    ? `목표 궤도의 경사를 모릅니다. 발사장 위도(${path.inc.toFixed(1)}°)보다 낮을 수는 없어 그 최솟값으로 그렸고, ` +
+      "실제로는 더 기울어 방향이 크게 다를 수 있습니다."
     : null;
   return { head, warn };
 }

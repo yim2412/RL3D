@@ -1648,7 +1648,31 @@ const SEP14_NOW = Date.parse("2026-09-14T12:00:00Z");       // 2026-09-14 에 �
   check("경사와 방위를 숫자로 적는다", n1.head, "가정: 경사 98.0° (태양동기) · 방위 190° 남쪽");
   check("아는 궤도에는 경고가 없다", n1.warn, null);
   const n2 = ctx.ascentNote(P("Low Earth Orbit"));
-  check("저궤도에는 모른다는 것을 적는다", n2.warn.includes("28~97°"), true);
+  check("저궤도에는 모른다는 것과 하한을 적는다",
+    ["경사를 모릅니다", "발사장 위도(28.5°)보다 낮을 수는 없어"].map((s) => n2.warn.includes(s)), [true, true]);
+
+  group("경사가 정해져 있는 발사를 모른다고 하지 않는다 (P127)");
+  {
+    const q = (o) => {
+      const p = ctx.ascentPath({ lat: 28.6, lng: -80.6, orbit: "Low Earth Orbit", ...o });
+      return [Number(p.inc.toFixed(1)), Math.round(p.azimuth), p.vague, ctx.ascentNote(p).warn === null];
+    };
+    const ISS = ["International Space Station"], BAIKONUR = { lat: 46, lng: 63.3 };
+    check("ISS 보급(programs) — 51.6° · 북동", q({ programs: ISS }), [51.6, 45, false, true]);
+    check("바이코누르에서도 51.6°", q({ ...BAIKONUR, programs: ISS }), [51.6, 63, false, true]);
+    check("programs 가 비어도 설명이 정거장행이면(액시엄)",
+      q({ programs: [], mission_desc: "private astronauts to and from the International Space Station for a month." }), [51.6, 45, false, true]);
+    check("정거장을 언급만 하면 아니다", q({ mission_desc: "Built on technology from the International Space Station." }), [28.6, 90, true, false]);
+    check("톈저우 — 41.5°(원창)", q({ lat: 19.6, lng: 111, mission_name: "Tianzhou-9" })[0], 41.5);
+    check("선저우 — 41.5°(주취안)", q({ lat: 41, lng: 100.3, mission_name: "Shenzhou 24" })[0], 41.5);
+    check("정거장 경사보다 위도가 높으면 하한을 쓴다", q({ lat: 62.9, lng: 40.6, programs: ISS })[0], 62.9);
+    check("궤도를 아는 발사는 정거장으로 덮지 않는다", q({ orbit: "Sun-Synchronous Orbit", programs: ISS })[0], 98);
+    check("위도보다 낮은 경사를 적지 않는다(플레세츠크 글로나스)", q({ orbit: "Medium Earth Orbit", lat: 62.9, lng: 40.6 }), [62.9, 90, false, true]);
+    check("중궤도 통상값은 그대로다(케이프)", q({ orbit: "Medium Earth Orbit" })[0], 55);
+    for (const orbit of ["Geostationary Orbit", "Lunar flyby"]) {
+      check(`${orbit} — 모르는 궤도로 보지 않는다`, q({ orbit }), [28.6, 90, false, true]);
+    }
+  }
   check("그릴 수 없으면 문구도 없다", ctx.ascentNote(null), null);
   check("나침반 방위", [ctx.compassKo(0), ctx.compassKo(90), ctx.compassKo(190), ctx.compassKo(350)],
     ["북", "동", "남", "북"]);
