@@ -4771,6 +4771,68 @@ const SEP14_NOW = Date.parse("2026-09-14T12:00:00Z");       // 2026-09-14 에 �
   ctx.openSatPanel({ name: "ISS (ZARYA)", norad: "25544", rec: iss });
   check("ISS 패널에는 예보도 배지도 없다",
     el("panel-body").innerHTML.includes("재진입"), false);
+
+  // P117 — **타 버린 뒤의 통과를 예보하지 않는다.** SGP4 는 대기권 아래로도 위치를 내서, 패널이 "이미 재진입했을 수
+  // 있습니다" 라고 하는 위성에 통과를 냈다(2026-12-19 실제 캐시)
+  group("통과 예측은 재진입 예보에서 멈춘다 (P117)");
+  {
+    const D = 86400000;
+    const L = ["1 46383U 20062BL  26256.96594251  .09241640  12468-4  44863-3 0  9995",
+               "2 46383  53.0145  88.1861 0009957 285.0606  74.9339 16.42207054334964"];
+    const left = fc(soon);
+    const at = NOW + (left - 0.4) * D;      // 예보가 0.4일 남은 시각
+    const a = loadApp({ realSatellite: true, now: at });
+    const r = a.ctx.satellite.twoline2satrec(L[0], L[1]);
+    const cut = at + a.ctx.decayForecastDays(r, at) * D;
+    const places = [];
+    for (const lat of [-45, -20, 0, 20, 45]) for (let lng = -180; lng < 180; lng += 30) places.push({ lat, lng });
+    const run = () => places.map((o) => a.ctx.computePasses(r, o, 24, 30, 10, null, at));
+    const guarded = run();
+    const realFc = a.ctx.decayForecastDays;
+    a.ctx.decayForecastDays = () => null;    // 보호가 없었다면
+    const bare = run();
+    a.ctx.decayForecastDays = realFc;
+    const late = (all) => all.flat().filter((p) => p.end > cut).length;
+    const early = (all) => JSON.stringify(all.map((ps) => ps.filter((p) => p.end < cut - 60000)));
+    check("보호가 없으면 재진입 뒤의 통과가 나온다(이게 전제다)", late(bare) > 0, true);
+    check("재진입 예보 뒤의 통과는 없다", late(guarded), 0);
+    check("그 전의 통과는 그대로다", [early(guarded) === early(bare), early(guarded) !== JSON.stringify(places.map(() => []))], [true, true]);
+
+    // 패널 — 왜 목록이 짧은지 말한다
+    a.state.selectedSat = { norad: "46383", name: "STARLINK-1770", rec: r };
+    a.state.observer = places[0];
+    a.ctx.showPasses();
+    check("통과 패널이 재진입과 뺀 것을 말한다",
+      ["하루 안에 재진입", "그 뒤의 통과는 뺐습니다"].map((s) => a.el("pass-body").innerHTML.includes(s)), [true, true]);
+    // ISS 는 예보가 없다 — 안내도 없어야 한다
+    const i = loadApp({ realSatellite: true, now: NOW });
+    i.state.selectedSat = { norad: "25544", name: "ISS", rec: i.ctx.satellite.twoline2satrec(
+      "1 25544U 98067A   26257.14321681  .00004666  00000+0  92466-4 0  9990",
+      "2 25544  51.6309 219.8284 0004930 139.3822 220.7535 15.49107075585544") };
+    i.state.observer = { lat: 37.5665, lng: 126.978 };
+    i.el("toggle-visible-only").checked = false;
+    i.ctx.showPasses();
+    check("예보가 없는 위성은 안내 없이 통과가 나온다",
+      [i.el("pass-body").innerHTML.includes("재진입"), i.el("pass-body").innerHTML.includes("pass-row")], [false, true]);
+
+    // 이미 재진입 고도 아래 — 통과 0건 · 이유를 말한다
+    const g = loadApp({ realSatellite: true, now: NOW + (left + 0.05) * D });
+    const gr = g.ctx.satellite.twoline2satrec(L[0], L[1]);
+    check("이미 떨어졌으면 예보가 0 이다(이게 전제다)", g.ctx.decayForecastDays(gr, g.now()), 0);
+    // 바로 아래 지점도 본다 — 시작 시각의 표본 하나만으로도 통과가 생기는 자리다(첫 판의 변이가 여기서 살았다)
+    const [lng0, lat0] = g.ctx.satPointAt(gr, 0);
+    const under = { lat: lat0, lng: lng0 };
+    const realGone = g.ctx.decayForecastDays;
+    g.ctx.decayForecastDays = () => null;
+    check("보호가 없으면 바로 아래에서 통과가 나온다(전제)", g.ctx.computePasses(gr, under, 24).length > 0, true);
+    g.ctx.decayForecastDays = realGone;
+    check("이미 떨어졌으면 어디서도 통과가 없다", places.concat(under).reduce((n, o) => n + g.ctx.computePasses(gr, o, 24).length, 0), 0);
+    g.state.selectedSat = { norad: "46383", name: "STARLINK-1770", rec: gr };
+    g.state.observer = places[0];
+    g.ctx.showPasses();
+    check("그때는 계산하지 않은 이유를 말한다",
+      ["이미 재진입했을 수 있습니다", "계산하지 않았습니다"].map((s) => g.el("pass-body").innerHTML.includes(s)), [true, true]);
+  }
 }
 
 // ── 로켓 계열 (P15-4) ─────────────────────────────────────────────────────────

@@ -160,7 +160,20 @@ function refinePassPeaks(p, rec, obs, observerGd, stepMs) {
   return p;
 }
 
+// 통과를 내다보는 시간. 재진입 예보도 여기까지만 걷는다.
+const PASS_HOURS = 24;
+
+/**
+ * 통과 창 안에 재진입이 예보되면 며칠 뒤인지(0 = 이미), 아니면 null (P117).
+ * SGP4 는 대기권 아래로도 위치를 내서 **타 버린 뒤의 통과**까지 예보했다 — 실측(2026-12-19 캐시): 패널이
+ * "이미 재진입했을 수 있습니다" 라고 하는 STARLINK-5040 에 런던 통과 2건(1.2 · 2.7시간 뒤).
+ */
+function passDecayDays(rec, startMs, hours = PASS_HOURS) {
+  return decayForecastDays(rec, startMs, hours / 24);
+}
+
 /** 관측지 기준, 향후 hours시간의 위성 통과(고도>minEl 연속 구간)를 계산.
+ * 그 안에 재진입이 예보되면 거기서 멈춘다(P117).
  *
  * 통과마다 `visible` 을 붙인다(P12-1) — 그 통과 중 **한 순간이라도** 관측자가 어둡고
  * 위성이 햇빛을 받으면 true. 걸러내지 않고 표시만 하는 이유는, 전파 수신·안테나 목적이면
@@ -169,7 +182,7 @@ function refinePassPeaks(p, rec, obs, observerGd, stepMs) {
  * sun 을 넘기면 미리 계산한 태양표를 쓴다(P12-2 가 157개 위성에 같은 표를 공유).
  * 안 넘기면 이 함수가 직접 만든다 — 위성 1개짜리 기존 호출부는 고치지 않아도 된다.
  */
-function computePasses(rec, obs, hours = 24, stepSec = 30, minEl = 10, sun = null, startMs = null) {
+function computePasses(rec, obs, hours = PASS_HOURS, stepSec = 30, minEl = 10, sun = null, startMs = null) {
   const observerGd = { latitude: obs.lat * DEG, longitude: obs.lng * DEG, height: 0 };
   const passes = [];
   let cur = null;
@@ -187,7 +200,9 @@ function computePasses(rec, obs, hours = 24, stepSec = 30, minEl = 10, sun = nul
   //    그때는 표가 시간축을 못 정하므로 `startMs`/`Date.now()` 로 물러난다.
   const start = (sun && sun.length && isFinite(sun[0].t)) ? sun[0].t
     : (startMs != null ? startMs : Date.now());
-  const end = start + hours * 3600 * 1000;
+  const decay = passDecayDays(rec, start, hours);
+  if (decay === 0) return passes;
+  const end = start + (decay == null ? hours / 24 : decay) * 86400000;
   const table = sun || sunTable(obs, start, end, stepMs);
   let i = 0;
   for (let t = start; t <= end; t += stepMs, i++) {
@@ -262,7 +277,12 @@ function visibleOnly() {
 
 function showPasses() {
   if (!selectedSat || !observer) return;
-  const all = computePasses(selectedSat.rec, observer);
+  const now = Date.now();
+  const all = computePasses(selectedSat.rec, observer, PASS_HOURS, 30, 10, null, now);
+  const decay = passDecayDays(selectedSat.rec, now);
+  const decayNote = decay == null ? "" :
+    `<div class="decay decay-soon">🔥 ${escapeHtml(decayText(decay))}<div class="decay-note">` +
+    (decay === 0 ? "그래서 통과를 계산하지 않았습니다" : "그 뒤의 통과는 뺐습니다") + `</div></div>`;
   const onlyVis = visibleOnly();
   const passes = onlyVis ? all.filter((p) => p.visible) : all;
   const panel = document.getElementById("pass-panel");
@@ -270,7 +290,7 @@ function showPasses() {
   const head =
     `<h2>🛰 ${escapeHtml(selectedSat.name)} 통과 예측</h2>` +
     `<div class="pass-obs">관측지 ${observer.lat.toFixed(3)}, ${observer.lng.toFixed(3)} · 향후 24시간 · 최대고도 10° 이상` +
-    (onlyVis ? ` · <b>눈에 보이는 것만</b>` : "") + `</div>`;
+    (onlyVis ? ` · <b>눈에 보이는 것만</b>` : "") + `</div>` + decayNote;
   if (passes.length === 0) {
     // 빈 이유를 구분해 알려준다 — "계산이 안 된 것"과 "조건에 안 맞는 것"은 다르다.
     const why = onlyVis && all.length > 0
