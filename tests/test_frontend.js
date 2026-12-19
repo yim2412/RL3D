@@ -1022,6 +1022,15 @@ const SEP14_NOW = Date.parse("2026-09-14T12:00:00Z");       // 2026-09-14 에 �
   check("textarea·select 도 같다",
     [K("s", { target: { tagName: "TEXTAREA" } }), K("s", { target: { tagName: "SELECT" } })], [null, null]);
 
+  // P133 — 체크박스·슬라이더는 누르면 포커스가 남지만 글자를 받지 않는다(Edge 실측). 입력 중으로 보던 때는
+  // 필터를 한 번 누른 뒤로 단축키가 전부 죽었고, Esc 는 두 번 눌러야 패널이 닫혔다.
+  const on = (type) => ({ target: { tagName: "INPUT", type } });
+  for (const type of ["checkbox", "range"])
+    check(`${type} 를 누른 뒤에도 단축키가 듣는다`, [K("s", on(type)), K("1", on(type)), K("Escape", on(type))],
+      ["sidebar", "toggle:1", "escape"]);
+  check("글자를 받는 칸은 그대로 비켜난다", ["text", "search", "number", "모르는종류"].map((t) => K("s", on(t))), [null, null, null, null]);
+  check("체크박스의 스페이스·Tab 은 뺏지 않는다", [K(" ", on("checkbox")), K("Tab", on("checkbox"))], [null, null]);
+
   // 조합키는 브라우저·시스템 몫이다 — 뺏으면 Ctrl+R 같은 것이 죽는다.
   check("Ctrl/Alt/Meta 조합은 비켜난다",
     [K("r", { ctrlKey: true }), K("s", { altKey: true }), K("1", { metaKey: true })], [null, null, null]);

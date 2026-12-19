@@ -22,10 +22,16 @@ const KEY_TOGGLES = {
  * 검색을 쓸 수 없다 — 화면으로는 "글자가 안 써진다"로만 보이는, 조용한 종류의 고장이다.
  * 조합키(Ctrl/Alt/Meta)도 비켜난다: Ctrl+F 같은 브라우저·시스템 단축키를 뺏지 않는다.
  */
-/** 지금 글자를 치고 있는 중인가(입력 요소에 포커스). 순수 함수. */
+// 글자를 받지 않는 input. 마우스로 한 번 누르면 포커스가 남아서, 이걸 입력 중으로 보면 그 뒤 단축키가 전부 죽는다(P133).
+// 모르는 종류는 입력 중으로 본다 — 글자를 뺏는 쪽이 단축키가 안 듣는 쪽보다 나쁘다.
+const NON_TYPING_INPUTS = ["checkbox", "range"];
+
+/** 지금 글자를 치고 있는 중인가(글자를 받는 요소에 포커스). select 는 글자로 항목을 찾으므로 입력이다. 순수 함수. */
 function isTypingTarget(e) {
-  const tag = ((e && e.target && e.target.tagName) || "").toLowerCase();
-  return tag === "input" || tag === "textarea" || tag === "select";
+  const target = (e && e.target) || {};
+  const tag = (target.tagName || "").toLowerCase();
+  if (tag === "input") return !NON_TYPING_INPUTS.includes(String(target.type || "").toLowerCase());
+  return tag === "textarea" || tag === "select";
 }
 
 function keyAction(e) {
