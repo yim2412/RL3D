@@ -9,7 +9,8 @@ function computeStats(list) {
     if (d.provider) byProvider[d.provider] = (byProvider[d.provider] || 0) + 1;
     const c = countryKo(d.provider_country);
     if (c) byCountry[c] = (byCountry[c] || 0) + 1;
-    if (d.net) { const y = new Date(d.net).getFullYear(); if (!isNaN(y)) byYear[y] = (byYear[y] || 0) + 1; }
+    const y = launchYear(d.net);
+    if (y != null) byYear[y] = (byYear[y] || 0) + 1;
   }
   return { byOutcome, byProvider, byCountry, byYear, total: list.length };
 }
@@ -35,7 +36,7 @@ function statsScope(list, loaded, nowYear) {
     if (!d || !d.net) continue;
     const t = new Date(d.net).getTime();
     if (!isFinite(t)) continue;
-    years.add(new Date(t).getFullYear());
+    years.add(launchYear(d.net));
     if (from == null || t < from) from = t;
     if (to == null || t > to) to = t;
   }
@@ -293,7 +294,7 @@ function showEntityStats(kind, value) {
     `<h2>${view.icon} ${escapeHtml(value)}${view.suffix || ""}</h2>` +
     // 관점 화면은 **그 대상의 발사**를 센다 — 화면 필터와도, 불러온 전체와도 다른 세 번째
     // 모수다. 셋이 같은 문장을 쓰면 어느 것을 본 숫자인지 알 수 없다(P24-2).
-    scopeNoteHtml(statsScope(list, completeYears(), new Date().getFullYear()), "entity") +
+    scopeNoteHtml(statsScope(list, completeYears(), currentLaunchYear()), "entity") +
     familyUpHtml(kind, list) +
     (kind === "site" ? siteTotalsHtml(list) : "") +
     (kind === "provider" ? providerLandingsHtml(list) : "") +
@@ -339,8 +340,8 @@ function orbitalYearStats(list, nowYear) {
   const by = {};
   for (const d of list || []) {
     if (!d || !d.net) continue;
-    const y = new Date(d.net).getFullYear();
-    if (!isFinite(y)) continue;
+    const y = launchYear(d.net);
+    if (y == null) continue;
     const b = (by[y] = by[y] || { year: y, done: 0, planned: 0, ours: 0, oursDone: 0 });
     const n = d.orbital_year_count;
     const isDone = d.outcome !== "upcoming";
@@ -406,7 +407,7 @@ function showStats() {
   const s = computeStats(allLaunches);
   // 통계는 **필터를 일부러 안 받는다** — "성공만" 필터를 켜고 열면 성공률 100% 같은
   // 무의미한 숫자가 나온다. 그건 옳은 동작이지만 **화면이 그 사실을 말하지 않았다**(P24-2).
-  const scope = statsScope(allLaunches, completeYears(), new Date().getFullYear());
+  const scope = statsScope(allLaunches, completeYears(), currentLaunchYear());
   const shownNow = currentFilteredLaunches().length;
   const decided = s.byOutcome.success + s.byOutcome.failure + s.byOutcome.partial;
   const rate = decided ? Math.round(s.byOutcome.success / decided * 100) : null;
@@ -417,7 +418,7 @@ function showStats() {
   document.getElementById("stats-body").innerHTML =
     `<h2>📊 발사 통계</h2>` +
     scopeNoteHtml(scope, "loaded", shownNow) +
-    orbitalYearNoteHtml(allLaunches, new Date().getFullYear()) +
+    orbitalYearNoteHtml(allLaunches, currentLaunchYear()) +
     `<div class="st-tiles">` +
       `<div class="st-tile"><div class="st-num">${s.total}</div><div class="st-lab">총 발사</div></div>` +
       `<div class="st-tile"><div class="st-num">${rate == null ? "—" : rate + "%"}</div>` +

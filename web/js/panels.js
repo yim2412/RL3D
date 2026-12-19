@@ -321,20 +321,23 @@ function contextText(d) {
   // 여러 발사에 복사해 주므로, 말하면 그 자체가 거짓이 된다. 발사대 재사용 간격은 순번이
   // 아니라 **직전 발사와의 간격**이라 이 판정과 무관하게 남긴다.
   const ordinal = canShowOrdinal(d);
+  // 연내 순번은 **그 발사가 있던 해**의 것이다(P118). 전에는 늘 "올해" 라 적어 2025년 아카이브와 2027년 예정이
+  // 전부 틀렸고, 새해가 되면 최근 발사까지 틀린다
+  const yr = launchYear(d.net) === currentLaunchYear() ? "올해" : "그해";
   // 네 축 모두 "통산과 올해"를 함께 말한다(P15-1). 전에는 축마다 한쪽만 말해서,
   // `이 발사장 통산 912번째 · SpaceX 올해 108번째` 처럼 **기준이 다른 숫자가 나란히** 섰다.
   if (ordinal) {
-    const pad = countPair("이 발사대", d.pad_count, d.pad_year_count, "올해");
+    const pad = countPair("이 발사대", d.pad_count, d.pad_year_count, yr);
     if (pad) parts.push(pad);
   }
   const ta = turnaroundText(d.pad_turnaround_sec);
   if (ta) parts.push(`직전 발사로부터 ${ta} 만`);
   if (ordinal) {
-    const loc = countPair("이 발사장 통산", d.location_count, d.location_year_count, "올해");
+    const loc = countPair("이 발사장 통산", d.location_count, d.location_year_count, yr);
     if (loc) parts.push(loc);
-    const ag = countPair(`${d.provider || "이 기관"} 올해`, d.agency_year_count, d.agency_count, "통산");
+    const ag = countPair(`${d.provider || "이 기관"} ${yr}`, d.agency_year_count, d.agency_count, "통산");
     if (ag) parts.push(ag);
-    const orb = countPair("전 세계 올해", d.orbital_year_count, d.orbital_count, "통산");
+    const orb = countPair(`전 세계 ${yr}`, d.orbital_year_count, d.orbital_count, "통산");
     if (orb) parts.push(orb + " 궤도 발사");
   }
   if (!parts.length) return null;

@@ -2219,7 +2219,7 @@ const SEP14_NOW = Date.parse("2026-09-14T12:00:00Z");       // 2026-09-14 에 �
     ctx.orbitalYearNoteHtml([{ net: "2026-01-01T00:00:00Z", outcome: "success" }], 2026), "");
 
   group("모수 배선 (통계 패널 · 상세 패널)");
-  const { ctx: c2, state, el, map } = loadApp();
+  const { ctx: c2, state, el, map } = loadApp({ now: SEP14_NOW });   // "올해" 는 시계가 정한다(P118)
   state.map = map;
   map.stubSource("launches");
   map.stubSource("launch-track");
@@ -2606,7 +2606,7 @@ const SEP14_NOW = Date.parse("2026-09-14T12:00:00Z");       // 2026-09-14 에 �
     ctx.countPair("전 세계 올해", 214, 7387, "통산"), "전 세계 올해 214번째(통산 7,387)");
 
   group("배선 (상세 패널 맥락 · 발사장 관점 화면)");
-  const { ctx: c2, state, el, map } = loadApp();
+  const { ctx: c2, state, el, map, now } = loadApp({ now: SEP14_NOW });   // "올해" 는 시계가 정한다(P118)
   state.map = map;
   map.stubSource("launches");
   map.stubSource("launch-track");
@@ -2621,7 +2621,7 @@ const SEP14_NOW = Date.parse("2026-09-14T12:00:00Z");       // 2026-09-14 에 �
               rocket_spec: { cost: 52000000, leo_capacity: 22800, gto_capacity: 8300,
                              total: 500, fail: 0, land_att: 620, land_ok: 615, land_streak: 315 },
               provider_landings: { att: 699, ok: 671, fail: 29, streak: 20 },
-              last_updated: new Date(Date.now() - 3 * 86400000).toISOString(),
+              last_updated: new Date(now() - 3 * 86400000).toISOString(),
               mission_agencies: [{ name: "United States Space Force", abbrev: "USSF", type: "Government" }] };
   c2.openPanel(d);
   const body = el("panel-body").innerHTML;
@@ -2646,7 +2646,7 @@ const SEP14_NOW = Date.parse("2026-09-14T12:00:00Z");       // 2026-09-14 에 �
                  pad_count: 120, location_count: 812 });
   const oldBody = el("panel-body").innerHTML;
   check("옛 캐시 — 괄호 없이 예전 그대로", oldBody.includes("이 발사대 120번째 ·"), true);
-  check("옛 캐시 — 빈 괄호를 남기지 않는다", oldBody.includes("(올해"), false);
+  check("옛 캐시 — 빈 괄호를 남기지 않는다", /\((올|그)해/.test(oldBody), false);
   c2.openPanel(d);
 
   state.allLaunches = [d];
@@ -6322,8 +6322,8 @@ function fresh2(ctx, key, t) {
   check("날짜 미정 예정은 발사장 순번을 말하지 않는다",
     /이 발사장 통산/.test(vague || ""), false);
   check("날짜 미정 예정은 발사대 순번도 말하지 않는다", /이 발사대 /.test(vague || ""), false);
-  check("날짜 미정 예정은 기관 순번도 말하지 않는다", /SpaceX 올해/.test(vague || ""), false);
-  check("날짜 미정 예정은 전 세계 순번도 말하지 않는다", /전 세계 올해/.test(vague || ""), false);
+  check("날짜 미정 예정은 기관 순번도 말하지 않는다", /SpaceX (올|그)해/.test(vague || ""), false);
+  check("날짜 미정 예정은 전 세계 순번도 말하지 않는다", /전 세계 (올|그)해/.test(vague || ""), false);
   // 순번이 아닌 것은 남는다 — 재사용 간격은 "직전 발사와의 간격"이라 미정과 무관하다.
   check("그래도 발사대 재사용 간격은 남는다", /직전 발사로부터/.test(vague || ""), true);
 
@@ -6341,7 +6341,7 @@ function fresh2(ctx, key, t) {
 
   // 네 축이 전부 같은 판정을 쓰는가 — 하나만 빠뜨리면 한 줄에서 섞여 나온다.
   check("날짜 미정이면 네 축이 모두 조용하다",
-    ["이 발사대", "이 발사장 통산", "SpaceX 올해", "전 세계 올해"]
+    ["이 발사대", "이 발사장 통산", "SpaceX 올해", "전 세계 올해", "SpaceX 그해", "전 세계 그해"]
       .filter((k) => (vague || "").includes(k)), []);
   check("줄이 통째로 사라지지는 않는다(재사용 간격이 있으면)", !!vague, true);
 
@@ -6823,6 +6823,41 @@ function fresh2(ctx, key, t) {
   check("날짜 단위 발사에는 경고가 남는다", txt("panel-body").includes("날짜만 확정"), true);
   check("날짜 단위 발사의 카운트다운은 일 단위다", /T-\d+일(?! \d)/.test(txt("panel-body")), true);
   check("패드 목록", ctx.padListHtml([vague], "").includes("2026년 중"), true);
+}
+
+// ── 해가 바뀔 때 (P118) ───────────────────────────────────────────────────────
+// 아카이브와 LL2 의 "연내 N번째" 는 **UTC 해**로 센다. 이 파일은 TZ 를 서울로 고정해 두어 둘이 9시간 어긋난다.
+{
+  group("해가 바뀔 때 (launchYear · 올해/그해)");
+  const NYE = "2026-12-31T16:00:00Z";          // 서울 시각으로는 2027-01-01 01:00
+  check("현지 해로는 다음 해다(이게 전제다)", new Date(NYE).getFullYear(), 2027);
+  const d = { id: "1", name: "송년 발사", outcome: "success", net: NYE, net_precision: "Minute", lat: 28.5, lng: -80.6,
+              provider: "SpaceX", pad_count: 300, pad_year_count: 60, location_count: 1200, location_year_count: 90,
+              agency_count: 800, agency_year_count: 150, orbital_count: 7700, orbital_year_count: 315 };
+  const eve = loadApp({ now: Date.parse("2026-12-31T20:00:00Z") });      // 서울은 새해 아침 5시
+  const after = loadApp({ now: Date.parse("2027-01-01T01:00:00Z") });    // UTC 로도 새해
+
+  check("발사가 속한 해는 UTC 로 센다", eve.ctx.launchYear(NYE), 2026);
+  check("못 읽는 날짜는 null", ["언젠가", null, undefined, ""].map((x) => eve.ctx.launchYear(x)), [null, null, null, null]);
+  check("연도별 집계", eve.ctx.computeStats([d]).byYear, { 2026: 1 });
+  check("불러온 해에 들어간다", [eve.ctx.statsScope([d], new Set([2026]), 2026).full, eve.ctx.statsScope([d], new Set([2026]), 2026).partial], [[2026], []]);
+  check("궤도 발사 수가 다음 해에 붙지 않는다", eve.ctx.orbitalYearStats([d], 2026).map((r) => [r.year, r.done]), [[2026, 315]]);
+
+  const stats = (a) => {
+    a.state.map = a.map; a.map.stubSource("launches"); a.map.stubSource("launch-track");
+    a.state.allLaunches = [d]; a.state.loadedYears = new Set(); a.state.truncatedYears = new Set();
+    a.ctx.showStats();
+    return a.el("stats-body").innerHTML;
+  };
+  check("통계 패널 — UTC 로 아직 올해면 '지금까지'", stats(eve).includes("2026년 전 세계 궤도 발사 지금까지 <b>315건"), true);
+  check("통계 패널 — UTC 로 해가 바뀌면 '총'", stats(after).includes("2026년 전 세계 궤도 발사 총 <b>315건"), true);
+
+  const line = (a, over) => a.ctx.contextText(Object.assign({}, d, over));
+  const words = (t) => [(t.match(/올해/g) || []).length, (t.match(/그해/g) || []).length];
+  check("맥락 줄 — 같은 해면 네 축 모두 '올해'", words(line(eve)), [4, 0]);
+  check("맥락 줄 — 지난해 발사는 네 축 모두 '그해'", words(line(after)), [0, 4]);
+  check("맥락 줄 — 내년 예정도 '그해'", words(line(eve, { net: "2027-01-15T00:00:00Z", outcome: "upcoming" })), [0, 4]);
+  check("맥락 줄 — 문장으로 읽힌다", line(after).includes("SpaceX 그해 150번째(통산 800)"), true);
 }
 
 // ── 정수 경계 바로 양옆 (P94) ─────────────────────────────────────────────────

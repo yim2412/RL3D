@@ -236,7 +236,7 @@ function renderHeatLegend(list, scale) {
   if (!heatOn) return;
   // **지도에 실제로 찍힌 것만** 센다 — 좌표 없는 발사까지 세면 범례 자체가 거짓말이 된다.
   const plotted = (list || []).filter(hasCoords);
-  const sc = statsScope(plotted, completeYears(), new Date().getFullYear());
+  const sc = statsScope(plotted, completeYears(), currentLaunchYear());
   const max = (scale && scale.max) || 0;
   // 눈금을 건수로 적는다 — "적음/많음"은 아무 말도 안 한 것과 같다.
   const ends = max > 1 ? `<span>1건</span><span>한 발사장 최다 ${max}건</span>`

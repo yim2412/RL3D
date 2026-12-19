@@ -623,6 +623,17 @@ function syncUiTop() {
   root.style.setProperty("--ui-top", uiTopFromToolbar(r.bottom) + "px");
 }
 
+/**
+ * 발사가 속한 해 — **UTC 기준**(P118). 못 읽으면 null.
+ * 연도 아카이브(`net__gte=…-01-01T00:00:00Z`)와 LL2 의 "연내 N번째"가 UTC 해로 센다. 현지 해로 세면 한국에서는
+ * UTC 12-31 15시 뒤의 발사가 다음 해로 넘어가, 새해 첫날 "2027년 전 세계 궤도 발사 지금까지 3백 건" 이 된다.
+ */
+function launchYear(net) {
+  const y = net ? new Date(net).getUTCFullYear() : NaN;
+  return isNaN(y) ? null : y;
+}
+function currentLaunchYear() { return new Date().getUTCFullYear(); }
+
 /** 팝오버가 창 가장자리에서 떨어져 있을 최소 여백(px). */
 const POPOVER_EDGE_GAP = 8;
 
