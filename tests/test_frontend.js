@@ -6877,6 +6877,49 @@ function fresh2(ctx, key, t) {
   check("패드 목록", ctx.padListHtml([vague], "").includes("2026년 중"), true);
 }
 
+// ── 임시 날짜가 어느 화면에도 새지 않는다 (P125) ───────────────────────────────
+// LL2 는 안 정해진 시각을 기간 끝의 UTC 자정으로 채운다. 그 값이 화면에 날짜인 척 나온 것이 네 번이다(P27 · P119 · P122 · P124).
+// 화면마다 따로 막는 대신 **발사를 그리는 화면 전부**에 미정 발사를 먹여 잰다. 새 화면을 만들면 `screens` 에 더한다.
+{
+  group("임시 날짜가 어느 화면에도 새지 않는다");
+  const LEAK = /3월 31일|0?3\. ?31\.|\d{1,2}:\d{2}|일 만|개월 만/;
+  const screens = (prec) => {
+    const a = loadApp({ now: SEP14_NOW });
+    a.state.map = a.map;
+    for (const s of ["launches", "launch-heat", "launch-track", "terminator"]) a.map.stubSource(s);
+    const d = { id: "v", name: "R | 미정 발사", outcome: "upcoming", net: "2027-03-31T00:00:00Z", net_precision: prec,
+      lat: 28.5, lng: -80.5, rocket: "R", rocket_family: "F", provider: "P", pad_name: "PAD", location_name: "LOC",
+      pad_timezone: "America/New_York", window_start: "2027-03-31T00:00:00Z", window_end: "2027-03-31T04:00:00Z",
+      pad_count: 3, pad_turnaround_sec: 28 * 86400, timeline: [{ t: 0, abbrev: "Liftoff" }, { t: 60, abbrev: "Max-Q" }] };
+    a.state.launches = [d];
+    a.ctx.rebuildAll();
+    a.sel[".flt:checked"] = [{ value: "upcoming" }];
+    a.el("search").value = "";
+    const out = {}, take = (name, id) => { out[name] = (a.el(id).innerHTML || "").replace(/<[^>]*>/g, " "); };
+    a.ctx.applyFilters(); take("발사 목록", "sidebar-list");
+    a.ctx.startTicker(); take("속보 티커", "ticker-text");
+    a.ctx.toggleFavLaunch("v"); a.ctx.setSidebarTab("favs"); take("관심 목록", "sidebar-list");
+    a.ctx.openPanel(d); take("상세 패널", "panel-body");
+    out["발사대 목록"] = a.ctx.padListHtml([d]).replace(/<[^>]*>/g, " ");
+    a.ctx.showStats(); take("전체 통계", "stats-body");
+    for (const [kind, v] of [["site", "LOC"], ["provider", "P"], ["rocket", "R"], ["family", "F"]]) {
+      a.ctx.showEntityStats(kind, v); take("관점 " + kind, "stats-body");
+    }
+    return out;
+  };
+  // 순서표의 `T+1:00` 은 발사 기준 상대 시각이라 임시 날짜와 무관하다
+  const leaking = (o) => Object.keys(o).filter((k) => LEAK.test(o[k].replace(/T[±+-]\d+:\d{2}(?!:)/g, "")));
+  const exact = screens("Minute");
+  // 대조군 — 시각이 정해지면 모든 화면에서 날짜·시각이 **보여야** 한다. 안 보이면 그 화면은 안 재고 있는 것이다
+  check("시각이 정해진 발사는 열 화면 전부에 날짜나 시각이 나온다(이게 전제다)", leaking(exact), Object.keys(exact));
+  check("잰 화면은 열이다", Object.keys(exact).length, 10);
+  for (const p of ["Month", "Quarter 1", "Year Half 1", "Year", "처음 보는 표기"]) {
+    const o = screens(p);
+    check(`${p} — 임시 날짜가 새는 화면이 없다`, leaking(o), []);
+    check(`${p} — 그래도 열 화면 전부 2027년이라고는 말한다`, Object.keys(o).filter((k) => !o[k].includes("2027년")), []);
+  }
+}
+
 // ── 매초 갱신이 처음 그린 말을 덮지 않는다 (P121) ──────────────────────────────
 {
   group("상세 패널 카운트다운 — 1초 뒤에도 같은 말 (startTicker)");
