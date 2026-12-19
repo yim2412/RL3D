@@ -7018,6 +7018,32 @@ function fresh2(ctx, key, t) {
   check("맥락 줄 — 문장으로 읽힌다", line(after).includes("SpaceX 그해 150번째(통산 800)"), true);
 }
 
+// ── 맨눈으로 안 보이는 위성을 "눈에 보인다" 고 하지 않는다 (P126) ──────────────
+{
+  group("통과 패널 — 저궤도 밖은 맨눈으로 안 보인다고 말한다");
+  const TAU = 2 * Math.PI, t0 = SEP14_NOW + 3600e3;
+  const pass = (visible) => ({ visible, start: t0, end: t0 + 300000, startAz: 0, endAz: 90, maxEl: 40 });
+  // 주기(분)로 궤도대를 만든다 — 앱의 `orbitBand` 가 그대로 판정하게 한다
+  const panel = (periodMin, passes, only = true) => {
+    const a = loadApp({ now: SEP14_NOW });
+    a.state.selectedSat = { norad: "1", name: "A", rec: { no: TAU / periodMin } };
+    a.state.observer = { lat: 37.5, lng: 127 };
+    a.el("toggle-visible-only").checked = only;
+    a.ctx.computePasses = () => passes;
+    a.ctx.passDecayDays = () => null;
+    a.ctx.showPasses();
+    return a.el("pass-body").innerHTML;
+  };
+  const says = (h) => ["맨눈으로는 보이지 않습니다", "눈에 보이는", "밤에 햇빛을 받는", "pass-row"].map((s) => h.includes(s));
+  check("저궤도(95분) — 눈에 보이는 것", says(panel(95, [pass(true)])), [false, true, false, true]);
+  for (const [name, min] of [["중궤도(GPS 718분)", 718], ["정지궤도(1436분)", 1436]]) {
+    check(`${name} — 맨눈으로 안 보인다고 하고 목록은 남긴다`, says(panel(min, [pass(true)])), [true, false, true, true]);
+    check(`${name} — 조건에 맞는 것이 없을 때도 '눈에 보이는' 이라 하지 않는다`, says(panel(min, [pass(false)])), [true, false, true, false]);
+    check(`${name} — 전부 볼 때도 안내는 남는다`, says(panel(min, [pass(false)], false)), [true, false, false, true]);
+  }
+  check("저궤도 — 조건에 맞는 것이 없을 때", says(panel(95, [pass(false)])), [false, true, false, false]);
+}
+
 // ── 정수 경계 바로 양옆 (P94) ─────────────────────────────────────────────────
 // 경계 변이(`<`↔`<=`)가 살려 둔 70줄 중 **정수이고 그 경계값이 실제로 나오는** 넷. 다른 테스트는 전부
 // 경계에서 멀리 떨어진 값만 써서, 연산자를 한 칸 옮겨도 초록이었다.

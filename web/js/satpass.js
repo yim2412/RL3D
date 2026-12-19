@@ -284,17 +284,22 @@ function showPasses() {
     `<div class="decay decay-soon">🔥 ${escapeHtml(decayText(decay))}<div class="decay-note">` +
     (decay === 0 ? "그래서 통과를 계산하지 않았습니다" : "그 뒤의 통과는 뺐습니다") + `</div></div>`;
   const onlyVis = visibleOnly();
+  // `visible` 은 조명만 본다(관측자가 어둡고 위성이 햇빛). 저궤도 밖은 그래도 맨눈으로 안 보인다 — "오늘 밤" 탭이 빼는 이유와
+  // 같은 기준인데 이 패널만 "눈에 보이는 것만" 이라고 했다(P126). 망원경·수신용으로는 쓸모가 있어 목록은 남긴다
+  const far = orbitBand(selectedSat.rec) !== "leo";
+  const farNote = far
+    ? `<div class="pass-obs">🔭 멀리 도는 위성이라 <b>맨눈으로는 보이지 않습니다</b>. ☀ 는 밤하늘에서 햇빛을 받는다는 뜻입니다</div>` : "";
   const passes = onlyVis ? all.filter((p) => p.visible) : all;
   const panel = document.getElementById("pass-panel");
   const body = document.getElementById("pass-body");
   const head =
     `<h2>🛰 ${escapeHtml(selectedSat.name)} 통과 예측</h2>` +
     `<div class="pass-obs">관측지 ${observer.lat.toFixed(3)}, ${observer.lng.toFixed(3)} · 향후 24시간 · 최대고도 10° 이상` +
-    (onlyVis ? ` · <b>눈에 보이는 것만</b>` : "") + `</div>` + decayNote;
+    (onlyVis ? ` · <b>${far ? "밤에 햇빛을 받는 것만" : "눈에 보이는 것만"}</b>` : "") + `</div>` + farNote + decayNote;
   if (passes.length === 0) {
     // 빈 이유를 구분해 알려준다 — "계산이 안 된 것"과 "조건에 안 맞는 것"은 다르다.
     const why = onlyVis && all.length > 0
-      ? `통과는 ${all.length}건 있지만 <b>눈에 보이는 것은 없습니다</b>(낮이거나 위성이 지구 그림자 안).`
+      ? `통과는 ${all.length}건 있지만 <b>${far ? "밤에 햇빛을 받는" : "눈에 보이는"} 것은 없습니다</b>(낮이거나 위성이 지구 그림자 안).`
       : "예측된 통과가 없습니다.";
     body.innerHTML = head + `<div class="pass-empty">${why}</div>`;
   } else {
