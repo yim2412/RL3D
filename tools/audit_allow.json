@@ -2,7 +2,7 @@
  {
   "check": "innerHTML",
   "where": "web/js/favorites.js",
-  "max": 3,
+  "max": 2,
   "사유": "감사(2026-09-24) 시점 기준선 — 전수 분류는 docs/audit/FINDINGS.md. 늘면 FAIL, 줄면 상한을 내린다"
  },
  {

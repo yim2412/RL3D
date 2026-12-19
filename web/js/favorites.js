@@ -52,19 +52,29 @@ function bindFavBtn(root) {
   });
 }
 
+/**
+ * 저장은 돼 있는데 지금 데이터에 없는 관심 항목 안내. 없으면 "". 순수 함수 (P131).
+ * 예전에는 **전부** 없을 때만 말해서, 다섯을 담고 둘만 불러온 상태면 "2개" 라고만 했다 — 나머지는 지워진 것처럼 보였다.
+ */
+function favMissingNote(launches, sats) {
+  const lines = [];
+  if (launches) lines.push(`관심 발사 ${launches}건은 지금 불러온 목록에 없습니다. 지난 발사라면 그 연도를 불러와 보세요.`);
+  if (sats) lines.push(`관심 위성 ${sats}기는 지금 불러온 위성에 없습니다. 위성 레이어와 그룹을 확인해 보세요.`);
+  return lines.length ? `<div class="sb-empty">${lines.join("<br />")}</div>` : "";
+}
+
 /** 관심 탭 — 발사와 위성을 함께 보여준다(발사 먼저). */
 function renderFavList() {
   const cont = document.getElementById("sidebar-list");
   const countEl = document.getElementById("sidebar-count");
   const favL = allLaunches.filter((d) => isFavLaunch(d.id));
   const favS = satrecs.filter((s) => isFavSat(s.norad));
-  countEl.textContent = `${favL.length + favS.length}개`;
-  if (!favL.length && !favS.length) {
-    // 저장은 돼 있는데 아직 데이터가 안 붙은 경우(위성 레이어 OFF 등)를 구분해 안내
-    const pending = favLaunches.size + favSats.size;
-    cont.innerHTML = `<div class="sb-empty">${pending
-      ? "저장된 관심 항목이 아직 불러오지 않은 데이터입니다.<br />위성 레이어를 켜거나 과거 연도를 불러와 보세요."
-      : "관심 항목이 없습니다.<br />상세 패널의 <b>☆ 관심</b>을 눌러 담아두면 여기 모입니다."}</div>`;
+  const shown = favL.length + favS.length, saved = favLaunches.size + favSats.size;
+  countEl.textContent = shown === saved ? `${shown}개` : `${shown}/${saved}개`;
+  const missing = favMissingNote(favLaunches.size - favL.length, favSats.size - favS.length);
+  if (!shown) {
+    cont.innerHTML = missing
+      || `<div class="sb-empty">관심 항목이 없습니다.<br />상세 패널의 <b>☆ 관심</b>을 눌러 담아두면 여기 모입니다.</div>`;
     return;
   }
   const launchRows = favL.map((d) =>
@@ -80,5 +90,6 @@ function renderFavList() {
     `<span class="sb-sub">NORAD ${escapeHtml(String(s.norad))}</span></span></button>`).join("");
   cont.innerHTML =
     (launchRows ? `<div class="sb-group">🚀 발사 ${favL.length}</div>` + launchRows : "") +
-    (satRows ? `<div class="sb-group">🛰 위성 ${favS.length}</div>` + satRows : "");
+    (satRows ? `<div class="sb-group">🛰 위성 ${favS.length}</div>` + satRows : "") +
+    missing;
 }

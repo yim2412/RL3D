@@ -748,6 +748,27 @@ const SEP14_NOW = Date.parse("2026-09-14T12:00:00Z");       // 2026-09-14 에 �
   check("메타가 없으면 종류 필터는 아무것도 못 숨긴다", ctx.visibleSats().length, 6);
 }
 
+// ── 관심 탭이 빠진 것을 말한다 (P131) ────────────────────────────────────────
+{
+  group("관심 탭 — 저장했는데 지금 데이터에 없는 것을 말한다");
+  const view = (favL, favS, launches, sats) => {
+    const { ctx, state, el } = loadApp({ now: SEP14_NOW });
+    state.favLaunches = new Set(favL); state.favSats = new Set(favS);
+    state.allLaunches = launches.map((id) => ({ id, name: `발사-${id}`, outcome: "success", net: "2026-09-01T00:00:00Z" }));
+    state.satrecs = sats.map((norad) => ({ norad, name: `위성-${norad}`, rec: {}, band: "leo" }));
+    ctx.renderFavList();
+    const h = el("sidebar-list").innerHTML;
+    return { n: el("sidebar-count").textContent, rows: (h.match(/sb-row/g) || []).length,
+      발사: (h.match(/관심 발사 (\d+)건은/) || [])[1] || null, 위성: (h.match(/관심 위성 (\d+)기는/) || [])[1] || null,
+      없음: h.includes("관심 항목이 없습니다") };
+  };
+  check("다 있으면 안내가 없다", view(["a", "b"], ["1"], ["a", "b", "c"], ["1", "2"]), { n: "3개", rows: 3, 발사: null, 위성: null, 없음: false });
+  check("일부만 있으면 몇이 빠졌는지 말한다", view(["a", "b", "c"], ["1", "2"], ["a"], ["1"]), { n: "2/5개", rows: 2, 발사: "2", 위성: "1", 없음: false });
+  check("발사만 빠졌으면 발사만", view(["a", "b"], ["1"], ["a"], ["1"]), { n: "2/3개", rows: 2, 발사: "1", 위성: null, 없음: false });
+  check("전부 없어도 몇 개인지 말한다", view(["a"], ["1", "2"], [], []), { n: "0/3개", rows: 0, 발사: "1", 위성: "2", 없음: false });
+  check("담은 것이 없으면 담는 법", view([], [], ["a"], ["1"]), { n: "0개", rows: 0, 발사: null, 위성: null, 없음: true });
+}
+
 // ── 지금 목록에 없는 필터를 지우지 않는다 (P130) ─────────────────────────────
 {
   group("위성 필터 — 지금 목록에 없는 나라·종류의 설정이 남는다");
