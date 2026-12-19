@@ -879,6 +879,25 @@ class TestSatcatCodes(unittest.TestCase):
                        "ASRA", "POL")
     OBSERVED_SITES = ("WRAS", "DLS", "KWAJ", "RLLB", "STARB")
 
+    # 발사장 코드 → 이름에 꼭 들어가야 하는 말. celestrak.org/satcat/launchsites.php 원문(2026-12-19)에서 옮겼다(P123).
+    # 한글인지만 재면 **틀린 한글도 통과한다** — ERAS(Eastern Range Airspace)가 "유로파 발사장",
+    # SEMLS(Semnan, Iran)가 "세미팔라틴스크" 인 채로 v1.8.0 부터 있었다.
+    SITE_PLACES = {
+        "AFETR": "미국", "AFWTR": "미국", "PLMSC": "러시아", "TYMSC": "카자흐", "TAISC": "중국", "FRGUI": "기아나",
+        "JSC": "중국", "SRILR": "인도", "XICLF": "중국", "TANSC": "일본", "VOSTO": "러시아", "WSC": "중국",
+        "KSCUT": "일본", "SEAL": "해상", "SNMLP": "케냐", "WLPIS": "미국", "KODAK": "미국", "SEMLS": "셈난(이란)",
+        "ERAS": "동부 공역", "NSC": "대한민국", "RLLB": "뉴질랜드", "WRAS": "서부 공역", "DLS": "러시아",
+        "KWAJ": "콰절린", "STARB": "미국",
+    }
+    SITES_NOT_IN_OFFICIAL_LIST = {"OREN", "RLLC"}
+
+    def test_site_names_match_official_places(self):
+        self.assertEqual(set(satcat_codes.LAUNCH_SITES) - set(self.SITE_PLACES), self.SITES_NOT_IN_OFFICIAL_LIST,
+                         "발사장 코드를 더했으면 공식 설명을 보고 SITE_PLACES 에도 적는다")
+        wrong = {c: satcat_codes.LAUNCH_SITES.get(c) for c, place in self.SITE_PLACES.items()
+                 if place not in (satcat_codes.LAUNCH_SITES.get(c) or "")}
+        self.assertEqual(wrong, {})
+
     def test_observed_owner_and_site_codes_become_korean(self):
         import re
         hangul = re.compile("[가-힣]")
