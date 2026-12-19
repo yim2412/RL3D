@@ -87,6 +87,10 @@ jobs:
           python docs/audit/check_findings.py --selftest
           python docs/audit/check_findings.py
 
+      - name: 측정 도구 자체 점검 (TLE 나이별 오차)
+        # 과거 TLE 는 다시 못 구한다. 스냅샷이 앞의 기록을 덮어쓰는 것을 아무도 안 쟀다(P132).
+        run: node tools/tle_drift.js --selftest
+
       - name: 로그 스모크 (네트워크 불필요)
         # api_client.py 스모크는 네트워크를 쓰므로 CI 에서 돌리지 않는다.
         # startup.py 스모크도 넣지 않는다 — GitHub 러너에는 WebView2 런타임이 없어

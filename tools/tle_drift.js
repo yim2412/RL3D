@@ -16,6 +16,7 @@
  * 시각 차이는 궤도 반 바퀴(저궤도 약 46분)가 상한이다 — 그보다 어긋나면 되돌아 읽혀 실제보다 작게 나온다.
  */
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const { loadApp } = require(path.join(__dirname, "..", "tests", "harness.js"));
 
@@ -53,25 +54,34 @@ function readCacheTles() {
   return out;
 }
 
-function listSnapshots() {
-  if (!fs.existsSync(HISTORY)) return [];
-  return fs.readdirSync(HISTORY).filter((f) => /^\d{4}-\d{2}-\d{2}T\d{4}\.json$/.test(f)).sort();
+// 초 자리는 없을 수도 있다 — P132 전의 기록은 분까지만 적혀 있다. 그래도 이름순이 곧 시간순이다("." 이 숫자보다 앞)
+const SNAPSHOT_NAME = /^\d{4}-\d{2}-\d{2}T\d{4}(\d{2})?\.json$/;
+function listSnapshots(dir = HISTORY) {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter((f) => SNAPSHOT_NAME.test(f)).sort();
 }
-const readSnapshot = (f) => JSON.parse(fs.readFileSync(path.join(HISTORY, f), "utf8"));
+const readSnapshot = (f, dir = HISTORY) => JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
 
-function takeSnapshot(now = new Date()) {
-  const tles = readCacheTles();
+function takeSnapshot(now = new Date(), tles = readCacheTles(), dir = HISTORY) {
   const n = Object.keys(tles).length;
   if (!n) { console.log(`[FAIL] 캐시에 TLE 가 없다: ${CACHE} — python tools/refresh_cache.py --tle`); return 2; }
-  const prev = listSnapshots().pop();
+  const prev = listSnapshots(dir).pop();
   if (prev) {
-    const old = readSnapshot(prev).tles;
+    const old = readSnapshot(prev, dir).tles;
     const changed = Object.keys(tles).filter((k) => !old[k] || old[k].tle1 !== tles[k].tle1).length;
     if (!changed) { console.log(`[건너뜀] ${prev} 와 TLE 가 같다(${n}기) — 먼저 refresh_cache.py --tle`); return 0; }
   }
-  fs.mkdirSync(HISTORY, { recursive: true });
-  const stamp = now.toISOString().slice(0, 16).replace(":", "");
-  fs.writeFileSync(path.join(HISTORY, `${stamp}.json`), JSON.stringify({ taken: now.toISOString(), tles }), "utf8");
+  fs.mkdirSync(dir, { recursive: true });
+  const stamp = now.toISOString().slice(0, 19).replace(/:/g, "");
+  // 있는 기록은 덮어쓰지 않는다 — 과거 TLE 는 다시 못 구한다. 분까지만 적던 때는 갱신 앞뒤로 찍은 둘이 같은 이름이라
+  // 뒤의 것이 앞의 것을 지웠다(P132: 갱신이 9초라 문서의 절차를 그대로 따르면 거의 늘 그랬다)
+  try {
+    fs.writeFileSync(path.join(dir, `${stamp}.json`), JSON.stringify({ taken: now.toISOString(), tles }), { encoding: "utf8", flag: "wx" });
+  } catch (e) {
+    if (e.code !== "EEXIST") throw e;
+    console.log(`[FAIL] ${stamp}.json 이 이미 있다 — 덮어쓰지 않았다. 잠시 뒤 다시 찍는다`);
+    return 2;
+  }
   const ages = Object.values(tles).map((t) => (now.getTime() - epochMs(t.tle1)) / DAY_MS);
   console.log(`[OK] 스냅샷 ${stamp}.json · ${n}기 · 에포크 나이 중앙 ${quant(ages, 0.5).toFixed(2)}일 · 최대 ${Math.max(...ages).toFixed(1)}일`);
   return 0;
@@ -158,15 +168,15 @@ function printTable({ rows, failed }) {
   if (worst.length) console.log("가장 큰 차이(기동·재부스트 후보): " + worst.map((r) => `${r.name} ${r.shiftSec.toFixed(0)}초/${r.age.toFixed(1)}일`).join(" ; "));
 }
 
-function compare() {
-  const files = listSnapshots();
+function compare(dir = HISTORY) {
+  const files = listSnapshots(dir);
   if (files.length < 2) {
     console.log(`[대기] 스냅샷 ${files.length}개 — 두 개가 있어야 잰다. 며칠 뒤: python tools/refresh_cache.py --tle → node tools/tle_drift.js snapshot → compare`);
     return 0;
   }
   const { ctx } = loadApp({ realSatellite: true });
-  const newest = readSnapshot(files[files.length - 1]);
-  const result = compareSnapshots(ctx, files.slice(0, -1).map(readSnapshot), newest);
+  const newest = readSnapshot(files[files.length - 1], dir);
+  const result = compareSnapshots(ctx, files.slice(0, -1).map((f) => readSnapshot(f, dir)), newest);
   console.log(`스냅샷 ${files.length}개: ${files[0]} ~ ${files[files.length - 1]}`);
   if (!result.rows.length) { console.log(`[대기] 대조할 쌍이 0 — 위성들의 TLE 가 아직 안 바뀌었다(전파 실패 ${result.failed}쌍)`); return 0; }
   printTable(result);
@@ -235,6 +245,27 @@ function selftest() {
   say(reversed.rows.length === 0, "더 새 TLE 를 옛것으로 전파하지 않는다(나이가 음수면 뺀다)");
   const missing = compareSnapshots(ctx, [{ tles: { 99999: earlier } }], { tles: { 25544: iss } });
   say(missing.rows.length === 0 && missing.failed === 0, "새 기록에 없는 위성은 건너뛴다");
+
+  // 갱신 앞뒤로 찍은 기록이 둘 다 남는가 (P132)
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tle_drift_"));
+  try {
+    const at = (s) => new Date(Date.UTC(2026, 11, 19, 18, 6, s));
+    const before = { 25544: earlier }, after = { 25544: iss };
+    fs.writeFileSync(path.join(dir, "2026-12-19T1806.json"), JSON.stringify({ tles: { 25544: pushedBy(5) } }), "utf8");
+    const log = console.log;
+    let codes;
+    const printed = [];
+    console.log = (m) => printed.push(m);
+    try { codes = [takeSnapshot(at(2), before, dir), takeSnapshot(at(11), after, dir), takeSnapshot(at(11), before, dir)]; compare(dir); }
+    finally { console.log = log; }
+    const kept = listSnapshots(dir);
+    say(kept.join() === "2026-12-19T1806.json,2026-12-19T180602.json,2026-12-19T180611.json",
+      `같은 분에 찍은 기록이 따로 남고 이름순이 시간순이다(${kept.length}개)`);
+    say(kept.length === 3 && readSnapshot(kept[1], dir).tles[25544].tle1 === earlier.tle1 && readSnapshot(kept[2], dir).tles[25544].tle1 === iss.tle1,
+      "앞의 기록이 뒤의 기록으로 안 바뀐다");
+    say(printed.some((m) => m.startsWith("대조 1쌍 ")) && printed.some((m) => m.startsWith("leo · 1~3일 | 1 |")), "compare 가 폴더의 기록을 읽어 표를 낸다");
+    say(codes.join() === "0,0,2", `같은 초에 또 찍으면 덮지 않고 실패를 말한다(${codes.join()})`);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 
   const cached = readCacheTles()["25544"];
   if (cached) {
