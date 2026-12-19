@@ -8,11 +8,15 @@
 import logging
 import os
 import platform
+import socket
 import sys
+import time
 import urllib.parse
 import webbrowser
+from wsgiref.simple_server import WSGIServer
 
 import webview
+from webview.http import BottleServer
 
 import api_client
 import applog
@@ -26,6 +30,52 @@ weblog = logging.getLogger("rl3d.web")
 WEB_LOG_MAX_CHARS = 2000   # JS 가 보내는 한 건의 상한(브릿지 입력은 신뢰하지 않는다)
 
 __version__ = "1.67.35"   # 배포 단위. 올릴 때 CHANGELOG.md 도 함께 갱신한다.
+
+
+# 내장 서버가 아직 받지 못한 접속을 몇 개까지 세워 두는가. 파이썬 기본값은 5 인데 화면은 파일 30개 가까이를 한꺼번에 부른다.
+# 시작할 때 파이썬이 잠깐 바쁘면 넘친 접속이 거절되고, 앱 파일 하나가 빠진 채 화면이 뜬다(P134 실측).
+SERVER_BACKLOG = 128
+SERVER_READY_SEC = 10   # 서버 하나가 접속을 받기 시작할 때까지 기다리는 한도
+SERVER_TRIES = 3        # 안 열리면 다른 포트로 다시 띄우는 횟수
+# Chromium 이 접속을 막는 포트(1023 이상만). pywebview 는 이것도 무작위로 고르고, 그러면 빈 창이 뜬다.
+BLOCKED_PORTS = frozenset([1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566,
+                           6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080])
+
+
+def widen_server_backlog():
+    """pywebview 내장 서버의 접속 대기열을 늘린다. 서버를 만드는 `webview.start()` 보다 먼저 불러야 한다."""
+    WSGIServer.request_queue_size = SERVER_BACKLOG
+
+
+def server_ready(server, timeout=SERVER_READY_SEC):
+    """내장 서버가 실제로 접속을 받는가. 받을 때까지 기다리고, 스레드가 죽었거나 한도를 넘기면 False."""
+    end = time.monotonic() + timeout
+    while server.thread.is_alive() and time.monotonic() < end:
+        try:
+            socket.create_connection(("127.0.0.1", server.port), timeout=1).close()
+            return True
+        except OSError:
+            time.sleep(0.02)
+    return False
+
+
+class ReadyServer(BottleServer):
+    """접속을 받기 시작한 뒤에야 돌아오는 내장 서버 (P134).
+
+    pywebview 는 서버 스레드를 띄우고 결과를 안 본 채 창을 연다. 막힌 포트를 고르면 빈 창이 **로그 한 줄 없이** 남는다
+    (실측 · 페이지가 없으니 프론트의 오류 보고도 안 돈다). 포트를 못 열어 스레드가 죽은 경우도 여기서 거른다.
+    늦게 열리는 것만으로는 빈 창이 안 남았다(4초 늦춰도 WebView2 가 스스로 다시 열었다).
+    """
+
+    @classmethod
+    def start_server(cls, urls, http_port, keyfile=None, certfile=None):
+        for attempt in range(1, SERVER_TRIES + 1):
+            started = super().start_server(urls, http_port, keyfile, certfile)
+            server = started[2]
+            if server.port not in BLOCKED_PORTS and server_ready(server):
+                return started
+            log.warning("내장 서버를 쓸 수 없다(포트 %s · %d/%d번째)", server.port, attempt, SERVER_TRIES)
+        return started   # 창은 띄운다 — 늦게라도 열리면 다시 켜서 쓸 수 있다
 
 
 def resource_path(rel):
@@ -253,7 +303,8 @@ def _run():
         window.events.closing += _save_geometry
 
     log.info("창 생성 %dx%d at (%s, %s)", width, height, x, y)
-    webview.start()
+    widen_server_backlog()
+    webview.start(server=ReadyServer)
     log.info("정상 종료")
 
 

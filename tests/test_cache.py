@@ -17,6 +17,8 @@ import json
 import logging
 import os
 import shutil
+import socket
+import socketserver
 import sys
 import tempfile
 import threading
@@ -1383,7 +1385,7 @@ class TestRunWindowGeometry(CacheTestBase):
             created["win"] = FakeWindow(kw)
             return created["win"]
 
-        def start():
+        def start(**_):
             win = created["win"]
             win.x, win.y, win.width, win.height = 300, 200, 1100, 750   # 사용자가 옮기고 키웠다
             for fn in win.events.closing:
@@ -1724,6 +1726,102 @@ class TestAuditLowFixes(CacheTestBase):
 
 
 MIN_TESTS = 138   # 건수 하한 — 2026-09-27 실측. 수집이 조용히 비면 0건으로 통과한다
+
+
+class TestServerBacklog(CacheTestBase):
+    """내장 서버의 접속 대기열(P134). 기본값 5 면 시작할 때 앱 파일이 빠질 수 있다 — 화면으로는 "먹통"으로만 보인다."""
+
+    def setUp(self):
+        super().setUp()
+        saved = main.WSGIServer.request_queue_size
+        self.addCleanup(setattr, main.WSGIServer, "request_queue_size", saved)
+        main.WSGIServer.request_queue_size = 5
+
+    def test_창을_시작하기_전에_늘린다(self):
+        seen = []
+        with mock.patch.object(main.webview, "create_window"), \
+                mock.patch.object(main.webview, "start", lambda *a, **k: seen.append(main.WSGIServer.request_queue_size)), \
+                mock.patch.dict(os.environ, {"RL3D_DEV_MONITOR": "2"}), \
+                mock.patch.object(main, "dev_window_pos", lambda w, h: (None, None)):
+            main._run()
+        self.assertEqual(seen, [128])
+
+    def test_창은_기다리는_서버로_띄운다(self):
+        seen = []
+        with mock.patch.object(main.webview, "create_window"), \
+                mock.patch.object(main.webview, "start", lambda *a, **k: seen.append(k.get("server"))), \
+                mock.patch.dict(os.environ, {"RL3D_DEV_MONITOR": "2"}), \
+                mock.patch.object(main, "dev_window_pos", lambda w, h: (None, None)):
+            main._run()
+        self.assertEqual(seen, [main.ReadyServer])
+
+    def _index(self):
+        return [main.resource_path(os.path.join("web", "index.html"))]
+
+    def _accepts(self, port):
+        try:
+            socket.create_connection(("127.0.0.1", port), timeout=1).close()
+            return True
+        except OSError:
+            return False
+
+    def test_늦게_열리는_서버를_기다린다(self):
+        real = socketserver.TCPServer.server_activate
+
+        def late(server):
+            time.sleep(0.6)
+            real(server)
+        with mock.patch.object(socketserver.TCPServer, "server_activate", late):
+            _, _, plain = main.BottleServer.start_server(self._index(), None)
+            # 막지 않았으면 일어났을 일 — pywebview 그대로면 돌아온 순간 아직 거절한다
+            self.assertFalse(self._accepts(plain.port))
+            _, _, ready = main.ReadyServer.start_server(self._index(), None)
+            self.assertTrue(self._accepts(ready.port))
+
+    def test_막힌_포트와_죽은_서버는_다른_포트로(self):
+        real, ports = socketserver.TCPServer.server_bind, []
+
+        def bind(server):
+            ports.append(server.server_address[1])
+            if len(ports) == 2:
+                raise OSError("시험용: 포트를 못 연다")
+            real(server)
+        pick = iter([6000, 49301, 49302])
+        with mock.patch.object(socketserver.TCPServer, "server_bind", bind), \
+                mock.patch("webview.http._get_random_port", lambda: next(pick)), \
+                mock.patch.object(threading, "excepthook", lambda a: None), \
+                mock.patch.object(main.log, "warning") as warned:
+            _, _, server = main.ReadyServer.start_server(self._index(), None)
+        self.assertEqual(server.port, 49302)
+        self.assertEqual(warned.call_count, 2)
+
+    def test_죽은_서버는_한도까지_기다리지_않는다(self):
+        dead = threading.Thread(target=lambda: None)
+        dead.start()
+        dead.join()
+        t0 = time.monotonic()
+        self.assertFalse(main.server_ready(mock.Mock(thread=dead, port=1), timeout=4))
+        self.assertLess(time.monotonic() - t0, 2)
+
+    def test_끝내_안_열려도_던지지_않고_한도만큼만_한다(self):
+        with mock.patch.object(main, "server_ready", lambda s: False), mock.patch.object(main.log, "warning") as warned:
+            self.assertEqual(len(main.ReadyServer.start_server(self._index(), None)), 3)
+        self.assertEqual(warned.call_count, 3)
+
+    def test_pywebview_서버가_그_값을_쓴다(self):
+        """pywebview 가 서버 클래스를 바꾸면 위의 값은 아무도 안 읽는다 — 실제로 띄워 본다."""
+        seen, ready = [], threading.Event()
+        real = socketserver.TCPServer.server_activate
+
+        def activate(server):
+            seen.append(server.request_queue_size)
+            real(server)
+            ready.set()
+        main.widen_server_backlog()
+        with mock.patch.object(socketserver.TCPServer, "server_activate", activate):
+            main.BottleServer.start_server(self._index(), None)
+            self.assertTrue(ready.wait(10))
+        self.assertEqual(seen, [128])
 
 
 class TestHttpTotalTimeout(unittest.TestCase):

@@ -6131,6 +6131,30 @@ function fresh2(ctx, key, t) {
     [(sent[0] || [])[0], line.includes("connect-src"), line.includes("evil.example"), line.includes("map.js:40")],
     ["error", true, true, true]);
 
+  group("앱 파일을 못 읽으면 다시 연다 (P134)");
+  const load = (search) => {
+    const logs = [];
+    const a = loadApp({ search, api: { log: (lvl, msg) => { logs.push(msg); } } });
+    const before = logs.length;
+    const fail = (f) => a.win.fire("error:capture", { target: { tagName: "SCRIPT", src: "http://127.0.0.1:5/js/" + f } });
+    return { ...a, logs, before, fail };
+  };
+  const first = load("");
+  check("평소에는 아무것도 안 남긴다", [first.before, first.navigations.length], [0, 0]);
+  first.fail("state.js"); first.fail("utils.js");
+  check("첫 실패에 한 번만 다시 연다", first.navigations, ["?reload=1&file=state.js"]);
+  check("다시 여는 동안은 배너를 안 띄운다", first.el("app-error-text").textContent, "");
+  const second = load("?reload=1&file=state.js");
+  check("다시 연 페이지가 무엇 때문인지 남긴다", [second.logs.length, (second.logs[0] || "").includes("state.js"), (second.logs[0] || "").includes("1번째")], [1, true, true]);
+  second.fail("map.js");
+  check("두 번째까지는 다시 연다", second.navigations, ["?reload=2&file=map.js"]);
+  const last = load("?reload=2&file=map.js");
+  last.fail("map.js");
+  check("그 뒤에는 멈추고 로그와 배너로 말한다",
+    [last.navigations.length, last.logs.length, (last.logs[1] || "").includes("map.js"), last.el("app-error-text").textContent !== ""], [0, 2, true, true]);
+  const tags = [...require("fs").readFileSync(require("path").join(__dirname, "..", "web", "index.html"), "utf8").matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
+  check("errors.js 가 라이브러리보다도 먼저다(뒤에 두면 앞 파일의 실패를 못 본다)", tags[0], "js/errors.js");
+
   // 정적 — 인라인 on* 속성이 다시 생기면 CSP 가 조용히 막는다(기능만 사라진다)
   const fs = require("fs"), path = require("path");
   const WEBDIR = path.join(__dirname, "..", "web");

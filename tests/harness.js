@@ -216,6 +216,7 @@ function loadApp(options = {}) {
   const mapHandlers = {};
   const winHandlers = {};
   const docHandlers = {};   // document 에 직접 붙는 핸들러(키보드 P12-14)
+  const navigations = [];  // location.replace 로 간 주소(P134)
   const cssVars = {};     // documentElement 에 쓰인 CSS 변수(P34-2)
   const selectors = {};   // 테스트가 채우는 querySelectorAll 응답
   const sources = {};     // 지도 소스별 마지막 setData 값
@@ -244,7 +245,8 @@ function loadApp(options = {}) {
     setTimeout: (fn, ms) => { timeouts.push({ fn, ms }); return timeouts.length; },
     clearTimeout(id) { if (id && timeouts[id - 1]) timeouts[id - 1].cleared = true; },
     navigator: { language: "ko", onLine: options.onLine !== false },
-    location: { hash: "" },
+    // options.search: 주소의 ? 뒤. 다시 연 페이지(P134)를 흉내 낸다. 옮겨 간 주소는 `navigations` 에 남는다
+    location: { hash: "", search: options.search || "", replace: (url) => { navigations.push(url); } },
     document: {
       getElementById: el,
       querySelectorAll: (s) => selectors[s] || [],
@@ -383,7 +385,7 @@ function loadApp(options = {}) {
   return {
     ctx, state: ctx.__state, el, map, api, sel: selectors,
     /** `document.documentElement.style.setProperty` 로 쓰인 CSS 변수 */
-    cssVars,
+    cssVars, navigations,
     /**
      * 등록된 타이머. `every(ms)` 로 그 주기의 것들을, `run(ms)` 으로 그것들을 실제로 돌린다.
      * **주기까지 재는 이유**: 1초짜리를 60초로 바꿔도 "등록됐다"만 보면 안 잡힌다.

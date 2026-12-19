@@ -22,6 +22,7 @@ const ERR_SESSION_CAP = 50;       // 세션당 기록 상한(넘으면 마지막
 const ERR_QUEUE_CAP = 20;         // 브릿지가 아직 없을 때 쌓아 두는 최대 건수
 const ERR_STACK_LINES = 6;        // 스택은 앞쪽 몇 줄만
 const ERR_MAX_CHARS = 1800;       // 한 건의 최대 길이(파이썬 쪽에서도 자른다)
+const SCRIPT_RELOAD_MAX = 2;      // 앱 파일을 못 읽었을 때 페이지를 다시 여는 횟수. 끝이 없으면 파일이 정말 없을 때 영원히 돈다
 const ERR_BANNER_TEXT =
   "앱 내부에서 오류가 발생했습니다. 일부 기능이 동작하지 않을 수 있습니다 — "
   + "새로고침(R)으로 낫지 않으면 %APPDATA%\\RL3D\\logs\\rl3d.log 를 확인해 주세요.";
@@ -159,6 +160,30 @@ function reportStepError(label, e) {
     null, null, e && e.stack);
 }
 
+/** 주소의 `?reload=N` — 이번이 몇 번째로 다시 연 페이지인가. 순수 함수. */
+function scriptReloadCount(search) {
+  const m = /[?&]reload=(\d+)/.exec(search || "");
+  return m ? Number(m[1]) : 0;
+}
+
+/**
+ * 앱 파일 하나를 못 읽었다(P134). 나머지 파일은 그대로 돌아 **일부만 죽은 앱**이 된다 — 2026-12-20 exe 스모크에서
+ * `state.js` 가 빠져 발사 목록이 끝까지 안 왔다. 파일은 이 PC 안의 서버가 주므로 다시 열면 대개 읽힌다.
+ * 횟수는 주소에 싣는다: 다시 열면 이 파일의 상태도 처음부터라 변수로는 못 센다.
+ */
+let scriptReloading = false;
+function onScriptFailed(src) {
+  if (scriptReloading) return;   // 한 페이지에서 여럿이 실패해도 한 번만 연다
+  const count = scriptReloadCount(location.search);
+  const file = shortSource(src);
+  if (count >= SCRIPT_RELOAD_MAX) {
+    reportError("파일", file + " 을(를) 읽지 못했습니다 (다시 열기 " + count + "번 뒤)");
+    return;
+  }
+  scriptReloading = true;
+  location.replace("?reload=" + (count + 1) + "&file=" + encodeURIComponent(file));
+}
+
 // ── 등록 ─────────────────────────────────────────────────────────────────────
 // **`bindUI()` 가 아니라 여기서 건다.** bindUI 가 죽어도 보고는 살아야 한다 —
 // 그게 이 기능의 전부다(bindUI 가 죽는 것이 P23-1 이 잡으려는 바로 그 경우다).
@@ -172,7 +197,15 @@ window.addEventListener("error", function (e) {
 window.addEventListener("error", function (e) {
   const t = e && e.target;
   if (t && t.tagName === "IMG" && t.hasAttribute && t.hasAttribute("data-hide-broken")) t.remove();
+  if (t && t.tagName === "SCRIPT" && t.src) onScriptFailed(t.src);
 }, true);
+// 다시 연 페이지라면 그 사실을 남긴다 — 앞 페이지는 브릿지가 생기기 전에 사라져 스스로 남길 수 없다.
+// 화면 배너는 안 띄운다: 이번에 다 읽혔으면 사용자에게는 아무 일도 아니다.
+{
+  const count = scriptReloadCount(location.search);
+  const m = /[?&]file=([\w.%-]+)/.exec(location.search || "");
+  if (count) sendToLog("[파일] " + (m ? m[1] : "?") + " 을(를) 읽지 못해 페이지를 다시 열었습니다 (" + count + "번째)");
+}
 // CSP 위반은 **앱 결함**이다(정책에 없는 주소로 접속했거나 인라인 코드가 섞였다) — 조용히 막히기만 하면
 // 기능이 사라진 이유를 아무도 모른다. 로그에 남기면 exe 스모크의 WARNING 검사가 잡는다.
 document.addEventListener("securitypolicyviolation", function (e) {
